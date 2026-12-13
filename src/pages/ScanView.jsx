@@ -91,7 +91,10 @@ export default function ScanView() {
         const meshFile = data.files.find((f) => f.kind === 'mesh');
         if (meshFile) {
           const m = await loadGLB(meshFile.url);
-          if (!cancelled) { v.setMesh(m); setHasMesh(true); }
+          if (!cancelled) {
+            v.setMesh(m); setHasMesh(true);
+            if (data.scan.metadata?.captureMode === 'camera-360') setMode('mesh'); // a closed model reads best as a surface
+          }
         }
       } catch (e) {
         if (!cancelled) setLoadState('Could not load the model: ' + e.message);

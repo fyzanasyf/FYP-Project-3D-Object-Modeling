@@ -3,51 +3,12 @@
 //   2. Semantic segmentation       – SegFormer-B0 trained on ADE20K (150 indoor/outdoor classes)  → M11
 //   3. Object detection            – DETR ResNet-50 trained on COCO (80 classes)                   → M12
 // The 2D results are lifted to 3D with the depth map (see lib/ai/lift.js).
-import { pipeline, env, RawImage } from '@huggingface/transformers';
+import { RawImage } from '@huggingface/transformers';
+import { loadModel } from '../lib/ai/models.js';
 import { buildDepthCloud, masksToLabelMap, liftDetections } from '../lib/ai/lift.js';
 
-env.allowLocalModels = false; // never look for /models on our own server
-env.useBrowserCache = true; // models are cached after the first download
-
-export const MODELS = {
-  depth: ['onnx-community/depth-anything-v2-small', 'Xenova/depth-anything-small-hf'],
-  segment: ['Xenova/segformer-b0-finetuned-ade-512-512'],
-  detect: ['Xenova/detr-resnet-50', 'Xenova/yolos-tiny'],
-};
-const TASKS = { depth: 'depth-estimation', segment: 'image-segmentation', detect: 'object-detection' };
-const cache = {};
-
 const post = (msg, transfer) => self.postMessage(msg, transfer || []);
-
-async function load(kind, device) {
-  if (cache[kind]) return cache[kind];
-  let lastErr;
-  for (const model of MODELS[kind]) {
-    for (const dev of device === 'webgpu' ? ['webgpu', 'wasm'] : ['wasm']) {
-      try {
-        const files = {};
-        const p = await pipeline(TASKS[kind], model, {
-          device: dev,
-          dtype: dev === 'webgpu' ? 'fp32' : 'q8',
-          progress_callback: (ev) => {
-            if (ev.status === 'progress' && ev.total) {
-              files[ev.file] = { loaded: ev.loaded, total: ev.total };
-              const all = Object.values(files);
-              const loaded = all.reduce((s, f) => s + f.loaded, 0), total = all.reduce((s, f) => s + f.total, 0);
-              post({ type: 'download', kind, model, loaded, total });
-            }
-          },
-        });
-        cache[kind] = { pipe: p, model, device: dev };
-        return cache[kind];
-      } catch (e) {
-        lastErr = e;
-        console.warn(`[ai] ${model} on ${dev} failed:`, e);
-      }
-    }
-  }
-  throw new Error(`Could not load the ${kind} model: ${lastErr?.message || lastErr}`);
-}
+const load = (kind, device) => loadModel(kind, device, post);
 
 self.onmessage = async (e) => {
   const { type, image, options = {} } = e.data;

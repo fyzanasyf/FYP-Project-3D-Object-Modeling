@@ -54,7 +54,7 @@ export default function Dashboard() {
         {stats && stats.recent.length === 0 && (
           <div className="empty">
             <h3>No scans yet</h3>
-            <p className="muted" style={{ margin: '6px 0 16px' }}>Take a photo with the camera, upload a PLY from a LiDAR app, or try the demo room to see the full pipeline.</p>
+            <p className="muted" style={{ margin: '6px 0 16px' }}>Walk around an object with the camera for a full 360° model, upload a PLY from a LiDAR app, or try the demo room to see the full pipeline.</p>
             <div className="row wrap">
               <Link to="/capture" className="btn"><Icon name="camera" /> New capture</Link>
               <Link to="/upload?demo=1" className="btn secondary"><Icon name="cube" /> Try the demo room</Link>

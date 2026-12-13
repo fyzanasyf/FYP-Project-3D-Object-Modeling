@@ -84,7 +84,7 @@ const t0 = performance.now();
       method: 'pretrained-2d-lifted',
       model: getHeaderComment(parsed.header, 'voxa_seg_model') || 'SegFormer-B0 (ADE20K)',
       classes: summarizeClasses(labels, classes),
-      note: 'Labels from a pretrained 2D segmentation network, projected onto 3D points through the depth map.',
+      note: getHeaderComment(parsed.header, 'voxa_seg_note') || 'Labels from a pretrained 2D segmentation network, projected onto 3D points through the depth map.',
     };
     stage('segment', 1, `${classes.length - 1} classes from the capture model`);
   } else if (scene && options.segment !== false) {

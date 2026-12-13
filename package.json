@@ -7,6 +7,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "test:processing": "node scripts/test-processing.mjs",
+    "test:orbit": "node scripts/test-orbit.mjs",
     "icons": "python3 scripts/make_icons.py"
   },
   "dependencies": {

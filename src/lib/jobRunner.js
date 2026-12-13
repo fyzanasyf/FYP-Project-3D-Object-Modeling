@@ -3,7 +3,7 @@
 import { api } from './api.js';
 import { uploadFile, downloadFile } from './storage.js';
 import { takeBuffer } from './scanCache.js';
-import { pointsObject, meshObject, exportGLB, renderThumbnail } from './three/build.js';
+import { pointsObject, meshObject, exportGLB, renderThumbnail, loadGLB } from './three/build.js';
 
 export const STAGES = [
   { key: 'download', label: 'Load raw scan' },
@@ -129,7 +129,12 @@ export async function runProcessing({ scan, files, user, options = {}, onUpdate 
     set('thumbnail', 0.2, 'Rendering');
     let thumbnailUrl = '';
     try {
-      const blob = await renderThumbnail(pointsObject(result.positions, result.colors));
+      // A surface mesh (360° captures, meshed PLY files) makes a far clearer thumbnail than points.
+      const meshFile = files.find((f) => f.kind === 'mesh');
+      let subject = null;
+      if (meshFile) subject = await loadGLB(meshFile.url).catch(() => null);
+      else if (meshGlb) subject = meshObject(result.mesh);
+      const blob = await renderThumbnail(subject || pointsObject(result.positions, result.colors));
       const tu = await uploadFile(blob, { name: 'thumb.jpg', userId: user._id, contentType: 'image/jpeg' });
       await api(`/api/scans/${scan._id}/files`, { method: 'POST', body: { ...tu, kind: 'thumbnail' } });
       thumbnailUrl = tu.url;

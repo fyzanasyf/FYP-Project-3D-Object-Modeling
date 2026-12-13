@@ -16,7 +16,7 @@ const ScanSchema = new Schema(
       units: { type: String, enum: ['m', 'cm', 'mm'], default: 'm' },
       upAxis: { type: String, enum: ['y', 'z'], default: 'y' },
       capturedAt: Date,
-      captureMode: { type: String, default: 'file' }, // lidar | camera-depth | file | synthetic
+      captureMode: { type: String, default: 'file' }, // lidar | camera-360 | camera-depth | file | synthetic
       scaleSource: { type: String, enum: ['lidar', 'estimated', 'unknown', 'synthetic'], default: 'unknown' },
       fovDeg: Number,
       subjectDistance: Number,
