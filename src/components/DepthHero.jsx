@@ -33,9 +33,9 @@ export default function DepthHero({ className = '', points = 26000 }) {
   const ref = useRef(null);
   useEffect(() => {
     const el = ref.current;
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setClearColor('#1D2128');
+    renderer.setClearColor(0x000000, 0); // transparent: the aurora behind shows through
     el.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 50);

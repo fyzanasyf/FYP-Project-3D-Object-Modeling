@@ -150,7 +150,7 @@ export default function AIResult({ model, photos, source, onBack }) {
             <button className="btn" style={{ flex: 1 }} onClick={save} disabled={!title.trim() || !(heightCm > 0)}><Icon name="check" /> Save and process</button>
           </div>
         )}
-        <p className="tiny muted" style={{ margin: 0 }}>The photos were sent to Hugging Face to build this model. Parts the camera never saw (such as the underside) are completed by the AI.</p>
+        <p className="tiny muted" style={{ margin: 0 }}>Built by {model.service} from the photos you took. Parts the camera never saw (such as the underside) are completed by the AI.</p>
       </div>
     </div>
   );

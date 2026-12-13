@@ -14,7 +14,7 @@ import { pointsObject, meshObject, exportGLB } from '../../lib/three/build.js';
 import { writePLY } from '../../lib/ply.js';
 import { validateScanFile, uploadAndRegister } from '../../lib/scanCreate.js';
 import {
-  FRAME_SIDE, RING_SEGMENTS, MIN_VIEWS, requestMotionPermission, watchCameraPose, grabFrame, conformFrame,
+  FRAME_SIDE, RING_SEGMENTS, MIN_VIEWS, jpegOf, requestMotionPermission, watchCameraPose, grabFrame, conformFrame,
   framesFromImages, framesFromVideo, segmentOf, angleDiff,
 } from '../../lib/orbit/capture.js';
 import { generateObject, cloudEnabled, spreadViews } from '../../lib/ai/cloud3d.js';
@@ -130,6 +130,7 @@ export default function OrbitCapture() {
   const [cloudStatus, setCloudStatus] = useState('');
   const [cloudModel, setCloudModel] = useState(null);
   const [notice, setNotice] = useState('');
+  const [cloudFailure, setCloudFailure] = useState('');
 
   useEffect(() => { framesRef.current = frames; }, [frames]);
 
@@ -197,7 +198,7 @@ export default function OrbitCapture() {
     let canvas = grabFrame(v, v.videoWidth, v.videoHeight, FRAME_SIDE);
     const first = framesRef.current[0]?.canvas;
     if (first) canvas = conformFrame(canvas, first.width, first.height);
-    const frame = { canvas, thumb: thumbOf(canvas), pose: p ? { yaw: p.yaw, pitch: p.pitch, roll: p.roll } : null, segment };
+    const frame = { canvas, hi: jpegOf(v, v.videoWidth, v.videoHeight), thumb: thumbOf(canvas), pose: p ? { yaw: p.yaw, pitch: p.pitch, roll: p.roll } : null, segment };
     lastShotRef.current = performance.now();
     const next = p ? [...framesRef.current.filter((f) => f.segment !== segment), frame] : [...framesRef.current, frame];
     framesRef.current = next;
@@ -237,9 +238,9 @@ export default function OrbitCapture() {
     if (!files?.length) return;
     setError(''); setPhase('importing'); setImportPct(0);
     try {
-      const canvases = await framesFromImages([...files].slice(0, 48));
-      const w = canvases[0].width, h = canvases[0].height;
-      setFrames(canvases.map((c, i) => { const cc = conformFrame(c, w, h); return { canvas: cc, thumb: thumbOf(cc), pose: null, segment: i }; }));
+      const items = await framesFromImages([...files].slice(0, 48));
+      const w = items[0].canvas.width, h = items[0].canvas.height;
+      setFrames(items.map((it, i) => { const cc = conformFrame(it.canvas, w, h); return { canvas: cc, hi: it.hi, thumb: thumbOf(cc), pose: null, segment: i }; }));
       setSource('photos'); setResult(null); setPhase('review');
     } catch (e) { setError(e.message); setPhase('idle'); }
   };
@@ -248,8 +249,8 @@ export default function OrbitCapture() {
     if (!file) return;
     setError(''); setPhase('importing'); setImportPct(0);
     try {
-      const canvases = await framesFromVideo(file, opts.detail === 'high' ? 36 : 24, setImportPct);
-      setFrames(canvases.map((c, i) => ({ canvas: c, thumb: thumbOf(c), pose: null, segment: i })));
+      const items = await framesFromVideo(file, opts.detail === 'high' ? 36 : 24, setImportPct);
+      setFrames(items.map((it, i) => ({ canvas: it.canvas, hi: it.hi, thumb: thumbOf(it.canvas), pose: null, segment: i })));
       setSource('video'); setResult(null); setPhase('review');
     } catch (e) { setError(e.message); setPhase('idle'); }
   };
@@ -259,25 +260,22 @@ export default function OrbitCapture() {
 
   // AI image-to-3D: four views spread around the object go to the cloud model; if it is unavailable
   // (quota, offline, down) the on-phone reconstruction takes over.
-  const cloudViews = () => spreadViews(frames, 4).map((f) => f.canvas);
+  // views spread around the object, in ring order (by gyroscope segment when there is one)
+  const cloudFrames = () => spreadViews([...frames].sort((a, b) => a.segment - b.segment), 4);
+  const cloudViews = () => cloudFrames().map((f) => f.canvas);
   const runCloud = async () => {
-    setError(''); setNotice(''); setCloudStatus('Preparing photos'); setPhase('cloud');
+    setError(''); setNotice(''); setCloudFailure(''); setCloudStatus('Preparing photos'); setPhase('cloud');
     try {
-      const photos = cloudViews();
-      const blobs = await Promise.all(photos.map((c) => new Promise((r) => c.toBlob(r, 'image/jpeg', 0.92))));
+      const blobs = await Promise.all(cloudFrames().map((f) => f.hi || new Promise((r) => f.canvas.toBlob(r, 'image/jpeg', 0.92))));
       const r = await generateObject(blobs, { onStatus: setCloudStatus });
       setCloudStatus('Preparing the model');
       const m = await loadGlbModel(r.glb, { unitHeight: true });
       setCloudModel({ ...m, service: r.service, space: r.space, views: r.views, ms: r.ms });
       setPhase('airesult');
     } catch (e) {
-      if (frames.length >= MIN_VIEWS) {
-        setNotice(`${e.message} Building the model on this phone instead.`);
-        run();
-      } else {
-        setError(`${e.message} To build on this phone instead, capture at least ${MIN_VIEWS} views.`);
-        setPhase('review');
-      }
+      // Say why, and let the user choose: the on-phone model is much rougher than the AI's.
+      setCloudFailure(e.message || String(e));
+      setPhase('review');
     }
   };
 
@@ -462,11 +460,11 @@ export default function OrbitCapture() {
                 </div>
               </div>
             ) : (
-              <div className="viewer-loading">
-                <div className="stack" style={{ alignItems: 'center', maxWidth: 320 }}>
-                  <Icon name="rotate" size={40} />
-                  <b style={{ color: '#e7e9ee' }}>Walk once around the object</b>
-                  <span>Put it on a table with space around it, in good light. Keep it inside the frame at about the same distance. The phone takes a photo every 15° by itself.</span>
+              <div className="camera-empty">
+                <div style={{ maxWidth: 320 }}>
+                  <span className="liquid-icon cyan"><Icon name="rotate" /></span>
+                  <b>Walk once around the object</b>
+                  <span>Put it on a table with space around it, in good light. Keep it in the frame at about the same distance; the phone takes a photo every 15° by itself.</span>
                 </div>
               </div>
             )}
@@ -527,10 +525,19 @@ export default function OrbitCapture() {
                   <Segmented label="Build with" value={method} onChange={setMethod}
                     options={[{ value: 'cloud', label: 'AI model (online)' }, { value: 'phone', label: 'This phone' }]} />
                   <small>{method === 'cloud'
-                    ? 'Sends 4 photos to the free TRELLIS AI on Hugging Face, which cuts out the object and builds a clean, textured model of just that object (about 1 minute). If it is busy, the phone builds the model instead.'
+                    ? 'Sends 4 photos from around the object to the TRELLIS AI, which cuts out the object and builds a clean, textured model of just that object (about 1 minute).'
                     : 'Builds the model on this phone from all the views: private and offline, but rougher.'}</small>
                 </div>
-                {method === 'cloud' ? (
+                {method === 'cloud' && cloudFailure ? (
+                  <div className="stack">
+                    <div className="error-box"><b>The AI could not build this model.</b><br />{cloudFailure}</div>
+                    <div className="row wrap">
+                      <button className="btn depth" style={{ flex: 1 }} onClick={runCloud}><Icon name="refresh" /> Try AI again</button>
+                      <button className="btn secondary" style={{ flex: 1 }} onClick={() => { setCloudFailure(''); setMethod('phone'); }} disabled={frames.length < MIN_VIEWS}>Build on this phone</button>
+                    </div>
+                    {frames.length < MIN_VIEWS && <p className="tiny muted" style={{ margin: 0 }}>Building on the phone needs at least {MIN_VIEWS} views.</p>}
+                  </div>
+                ) : method === 'cloud' ? (
                   <div className="row">
                     <button className="btn secondary" onClick={reset}>Start over</button>
                     <button className="btn depth" style={{ flex: 1 }} onClick={build} disabled={frames.length < 1}><Icon name="spark" /> Build 3D model</button>
@@ -565,10 +572,11 @@ export default function OrbitCapture() {
                 </>}
               </div>
             ) : phase === 'cloud' ? (
-              <div className="panel stack">
-                <h3 style={{ margin: 0 }}>Building with AI</h3>
-                <div className="row small"><span className="spinner" /> <span>{cloudStatus}</span></div>
-                <p className="tiny muted" style={{ margin: 0 }}>The free AI service may queue requests for a moment. Keep this page open.</p>
+              <div className="panel ai-build">
+                <div className="ai-orb" aria-hidden="true"><i /><i /><i /><span className="cube"><Icon name="cube" /></span></div>
+                <h3 style={{ margin: 0 }}>AI is building your 3D model</h3>
+                <div className="status" role="status">{cloudStatus}</div>
+                <p className="tiny muted" style={{ margin: 0, maxWidth: '36ch' }}>Usually under a minute. Keep this page open.</p>
               </div>
             ) : (
               <div className="panel">

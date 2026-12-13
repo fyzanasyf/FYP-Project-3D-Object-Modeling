@@ -54,6 +54,14 @@ export function grabFrame(source, w, h, maxSide = FRAME_SIDE) {
   return c;
 }
 
+export const AI_SIDE = 1280; // long side of the photos sent to the AI image-to-3D service
+
+/** A JPEG of the source at most `side` pixels on the long side (kept for the AI, which wants detail). */
+export function jpegOf(source, w, h, side = AI_SIDE) {
+  const c = grabFrame(source, w, h, side);
+  return new Promise((res) => c.toBlob(res, 'image/jpeg', 0.9));
+}
+
 /** Scales a canvas so every view has the same size as the first one (needed by the reconstruction). */
 export function conformFrame(canvas, width, height) {
   if (canvas.width === width && canvas.height === height) return canvas;
@@ -68,7 +76,7 @@ export function conformFrame(canvas, width, height) {
   return c;
 }
 
-/** Loads image files as frames, in file-name order (phones name photos in shooting order). */
+/** Loads image files as frames ({ canvas, hi }), in file-name order (phones name photos in shooting order). */
 export async function framesFromImages(files) {
   const sorted = [...files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   const out = [];
@@ -76,13 +84,13 @@ export async function framesFromImages(files) {
     const url = URL.createObjectURL(f);
     try {
       const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error(`${f.name} could not be opened.`)); i.src = url; });
-      out.push(grabFrame(img, img.naturalWidth, img.naturalHeight));
+      out.push({ canvas: grabFrame(img, img.naturalWidth, img.naturalHeight), hi: await jpegOf(img, img.naturalWidth, img.naturalHeight) });
     } finally { URL.revokeObjectURL(url); }
   }
   return out;
 }
 
-/** Extracts `count` evenly spaced frames from a video of one slow circle around the object. */
+/** Extracts `count` evenly spaced frames ({ canvas, hi }) from a video of one slow circle around the object. */
 export async function framesFromVideo(file, count, onProgress = () => {}) {
   const url = URL.createObjectURL(file);
   const v = document.createElement('video');
@@ -104,7 +112,7 @@ export async function framesFromVideo(file, count, onProgress = () => {}) {
         v.onerror = () => rej(new Error('Could not read a frame from the video.'));
         v.currentTime = t;
       });
-      frames.push(grabFrame(v, v.videoWidth, v.videoHeight));
+      frames.push({ canvas: grabFrame(v, v.videoWidth, v.videoHeight), hi: await jpegOf(v, v.videoWidth, v.videoHeight) });
       onProgress((i + 1) / count);
     }
     return frames;

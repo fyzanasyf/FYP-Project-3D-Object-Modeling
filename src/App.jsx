@@ -30,6 +30,7 @@ function Protected({ children }) {
 export default function App() {
   return (
     <BrowserRouter>
+      <div className="aurora" aria-hidden="true"><i /><i /><i /><i /></div>
       <AuthProvider>
         <ToastProvider>
           <Suspense fallback={<Loading />}>

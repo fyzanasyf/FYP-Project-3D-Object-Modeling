@@ -7,7 +7,8 @@ import { useToast } from '../components/Toast.jsx';
 import { useAuth } from '../lib/auth.jsx';
 import { api } from '../lib/api.js';
 import { Viewer } from '../lib/three/Viewer.js';
-import { loadGLB, findFirst } from '../lib/three/build.js';
+import { loadGLB, findFirst, pointsObject } from '../lib/three/build.js';
+import { sampleSurface } from '../lib/three/glbModel.js';
 import { classColor, prettyClass } from '../lib/processing/labels.js';
 import { bytes, distance, num, when, SOURCE_LABEL } from '../lib/format.js';
 
@@ -77,7 +78,12 @@ export default function ScanView() {
         setLoadState('Loading model');
         const root = await loadGLB(processedUrl);
         if (cancelled) return;
-        const pts = findFirst(root, (o) => o.isPoints);
+        let pts = findFirst(root, (o) => o.isPoints);
+        if (!pts && findFirst(root, (o) => o.isMesh)) {
+          // a model with only a surface: sample points from it so measuring and the point views still work
+          const smp = sampleSurface(root, 60000);
+          pts = pointsObject(smp.positions, smp.colors);
+        }
         if (!pts) throw new Error('The processed model contains no points.');
         v.setPoints(pts);
         basePointSize.current = v.pointSize;

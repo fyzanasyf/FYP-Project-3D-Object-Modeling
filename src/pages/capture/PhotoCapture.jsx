@@ -56,6 +56,7 @@ export default function PhotoCapture() {
   const [cloudStatus, setCloudStatus] = useState('');
   const [cloudModel, setCloudModel] = useState(null);
   const [notice, setNotice] = useState('');
+  const [cloudFailure, setCloudFailure] = useState('');
 
   const stopCamera = () => { streamRef.current?.getTracks().forEach((t) => t.stop()); streamRef.current = null; };
   useEffect(() => () => { stopCamera(); workerRef.current?.terminate(); viewerRef.current?.dispose(); }, []);
@@ -131,7 +132,7 @@ export default function PhotoCapture() {
   // Object mode: the AI image-to-3D service builds a closed, textured model of just the object.
   // If it is unavailable, the phone builds a cut-out depth relief of the object instead.
   const runCloud = async () => {
-    setError(''); setCloudStatus('Preparing the photo'); setPhase('cloud');
+    setError(''); setCloudFailure(''); setCloudStatus('Preparing the photo'); setPhase('cloud');
     try {
       const blob = await new Promise((r) => photo.texture.toBlob(r, 'image/jpeg', 0.92));
       const r = await generateObject([blob], { onStatus: setCloudStatus });
@@ -140,8 +141,9 @@ export default function PhotoCapture() {
       setCloudModel({ ...m, service: r.service, space: r.space, views: r.views, ms: r.ms });
       setPhase('airesult');
     } catch (e) {
-      setNotice(`${e.message} Building a cut-out relief of the object on this phone instead (front side only).`);
-      run({ cutout: true, depthRatio: 1.6 });
+      // Say why, and let the user choose: the on-phone relief only shows the front of the object.
+      setCloudFailure(e.message || String(e));
+      setPhase('review');
     }
   };
 
@@ -252,10 +254,11 @@ export default function PhotoCapture() {
                 <div className="camera-hint">Keep the subject inside the frame, about an arm’s length away</div>
               </>
             ) : (
-              <div className="viewer-loading">
-                <div className="stack" style={{ alignItems: 'center' }}>
-                  <Icon name="camera" size={40} />
-                  <span>Good light and a textured subject give the best depth.</span>
+              <div className="camera-empty">
+                <div style={{ maxWidth: 320 }}>
+                  <span className="liquid-icon"><Icon name="camera" /></span>
+                  <b>Photograph one object</b>
+                  <span>Fill most of the frame with the whole object, from slightly above, against a plain background. AI builds the full 3D model, back included.</span>
                 </div>
               </div>
             )}
@@ -285,23 +288,34 @@ export default function PhotoCapture() {
           </div>
           <div className="stack">
             {phase === 'cloud' ? (
-              <div className="panel stack">
-                <h3 style={{ margin: 0 }}>Building with AI</h3>
-                <div className="row small"><span className="spinner" /> <span>{cloudStatus}</span></div>
-                <p className="tiny muted" style={{ margin: 0 }}>The free AI service may queue requests for a moment. Keep this page open.</p>
+              <div className="panel ai-build">
+                <div className="ai-orb" aria-hidden="true"><i /><i /><i /><span className="cube"><Icon name="cube" /></span></div>
+                <h3 style={{ margin: 0 }}>AI is building your 3D model</h3>
+                <div className="status" role="status">{cloudStatus}</div>
+                <p className="tiny muted" style={{ margin: 0, maxWidth: '36ch' }}>Usually under a minute. Keep this page open.</p>
               </div>
             ) : phase === 'review' && target === 'object' ? (
               <div className="panel stack">
                 <div className="field"><span>What to build</span>
                   <Segmented label="What to build" value={target} onChange={setTarget} options={[{ value: 'object', label: 'The object' }, { value: 'scene', label: 'Whole scene' }]} />
                   <small>{cloudEnabled()
-                    ? 'The photo goes to the free TRELLIS AI on Hugging Face, which removes the background and builds a complete, textured 3D model of just the object (about 1 minute). For the best result, photograph the whole object from slightly above, against a plain background.'
+                    ? 'The photo goes to the TRELLIS AI, which removes the background and builds a complete, textured 3D model of just the object, back included (about 1 minute).'
                     : 'Online AI is switched off in Profile, so the phone cuts the object out of the photo and builds a depth relief of its front side.'}</small>
                 </div>
-                <div className="row">
-                  <button className="btn secondary" onClick={reset}>Retake</button>
-                  <button className="btn depth" style={{ flex: 1 }} onClick={build}><Icon name="spark" /> Build 3D model</button>
-                </div>
+                {cloudFailure ? (
+                  <div className="stack">
+                    <div className="error-box"><b>The AI could not build this model.</b><br />{cloudFailure}</div>
+                    <div className="row wrap">
+                      <button className="btn depth" style={{ flex: 1 }} onClick={runCloud}><Icon name="refresh" /> Try AI again</button>
+                      <button className="btn secondary" style={{ flex: 1 }} onClick={() => { setCloudFailure(''); run({ cutout: true, depthRatio: 1.6 }); }}>Front-side relief on this phone</button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="row">
+                    <button className="btn secondary" onClick={reset}>Retake</button>
+                    <button className="btn depth" style={{ flex: 1 }} onClick={build}><Icon name="spark" /> Build 3D model</button>
+                  </div>
+                )}
               </div>
             ) : phase === 'review' ? (
               <div className="panel stack">

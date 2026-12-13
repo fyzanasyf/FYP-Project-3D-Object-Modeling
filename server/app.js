@@ -6,6 +6,7 @@ import { storageMode, blobTokenName } from './lib/storage.js';
 import authRoutes from './routes/auth.js';
 import uploadRoutes, { localFiles } from './routes/uploads.js';
 import scanRoutes from './routes/scans.js';
+import ai3dRoutes, { ai3dProvider } from './routes/ai3d.js';
 import { MAX_UPLOAD_MB } from '../shared/validation.js';
 
 // M6 – Backend/API Module (Express REST API). Runs as one Vercel Function (api/index.js)
@@ -28,6 +29,7 @@ app.get('/api/health', async (_req, res) => {
       MONGODB_URI: !!process.env.MONGODB_URI,
       JWT_SECRET: !!process.env.JWT_SECRET && process.env.JWT_SECRET.length >= 16,
       blobToken: blobTokenName() || 'missing',
+      FAL_KEY: !!(process.env.FAL_KEY || process.env.FAL_API_KEY),
       onVercel: !!process.env.VERCEL,
       deployment: process.env.VERCEL_ENV || 'local',
     },
@@ -36,7 +38,7 @@ app.get('/api/health', async (_req, res) => {
 });
 
 app.get('/api/config', (_req, res) => {
-  res.json({ storage: storageMode(), maxUploadMB: MAX_UPLOAD_MB });
+  res.json({ storage: storageMode(), maxUploadMB: MAX_UPLOAD_MB, ai3d: ai3dProvider() });
 });
 
 app.use('/api/files/local', localFiles);
@@ -51,6 +53,7 @@ app.use('/api/uploads', (req, res, next) => (req.path === '/local' ? uploadRoute
 app.use(express.json({ limit: '4mb' }));
 app.use('/api/auth', authRoutes);
 app.use('/api/uploads', uploadRoutes);
+app.use('/api', ai3dRoutes);
 app.use('/api', scanRoutes);
 
 app.use('/api', (_req, _res, next) => next(new HttpError(404, 'API route not found.')));

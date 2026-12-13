@@ -41,25 +41,41 @@ export default function Dashboard() {
   const first = user?.name?.split(' ')[0] || '';
   return (
     <>
-      <section className="hero stage-dark">
+      <section className="hero">
         <DepthHero />
         <div className="hero-top">
           <Link to="/" className="brand" style={{ color: '#f5f6f8' }}><BrandMark /> Voxa</Link>
           <Link to="/profile" className="icon-btn dark" aria-label="Profile"><Icon name="user" /></Link>
         </div>
         <div className="hero-copy">
-          <h1 className="page-title">Scan it. Measure it. Place it.</h1>
-          <p>{first ? `${first}, ` : ''}point your iPhone at an object or a room and Voxa builds a 3D model you can measure and drop into AR.</p>
-          <div className="hero-actions">
-            <Link to="/capture" className="btn depth"><Icon name="camera" /> New capture</Link>
-            <Link to="/upload" className="btn secondary"><Icon name="upload" /> Upload PLY</Link>
+          <div className="hero-badge rise"><b>NEW</b> AI turns a photo into a 3D object</div>
+          <h1 className="page-title rise d1">Snap it. <span className="gradient-text">Model it.</span> Place it.</h1>
+          <p className="rise d2">{first ? `${first}, ` : ''}photograph any object and AI builds a clean 3D model you can spin, measure and drop into AR.</p>
+          <div className="hero-actions rise d3">
+            <Link to="/capture?mode=photo" className="btn depth"><Icon name="spark" /> Create 3D model</Link>
+            <Link to="/scans" className="btn secondary"><Icon name="scans" /> My scans</Link>
           </div>
         </div>
       </section>
 
       {error && <div className="error-box" style={{ marginTop: 18 }}>{error}</div>}
 
-      <div className="figures">
+      <div className="quick-grid">
+        <Link to="/capture?mode=photo" className="quick-tile rise d1">
+          <span className="liquid-icon"><Icon name="camera" /></span>
+          <div><b>Photo to 3D</b><span>One photo, AI builds the whole object</span></div>
+        </Link>
+        <Link to="/capture?mode=orbit" className="quick-tile rise d2">
+          <span className="liquid-icon cyan"><Icon name="rotate" /></span>
+          <div><b>Walk around 360°</b><span>Photos from every side for detail</span></div>
+        </Link>
+        <Link to="/upload" className="quick-tile rise d3">
+          <span className="liquid-icon mint"><Icon name="upload" /></span>
+          <div><b>Upload a LiDAR scan</b><span>PLY files from any scanner app</span></div>
+        </Link>
+      </div>
+
+      <div className="figures rise d2">
         <div className="figure"><b>{stats ? num(stats.scans) : '–'}</b><span>Scans</span></div>
         <div className="figure"><b>{stats ? num(stats.ready) : '–'}</b><span>Ready to view</span></div>
         <div className="figure"><b>{stats ? compact(stats.points) : '–'}</b><span>Points captured</span></div>
@@ -70,7 +86,7 @@ export default function Dashboard() {
       <p className="small muted" style={{ marginTop: -6 }}>Real photogrammetry scans you can open, measure and place in AR straight away.</p>
       <div className="demo-grid">
         {DEMO_SCANS.map((d) => (
-          <button key={d.id} type="button" className="demo-card" onClick={() => openDemo(d)} disabled={!!demoBusy}>
+          <button key={d.id} type="button" className="demo-card rise d2" onClick={() => openDemo(d)} disabled={!!demoBusy}>
             <img src={d.image} alt="" loading="lazy" />
             <div className="body">
               <div className="title">{d.title}</div>

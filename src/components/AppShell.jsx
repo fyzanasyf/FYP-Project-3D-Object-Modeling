@@ -24,14 +24,16 @@ export default function AppShell() {
         <p className="tiny muted" style={{ margin: '0 12px' }}>3D object modelling with AR.<br />Final year project build.</p>
       </nav>
       <main className={`main ${dash ? 'dash' : ''} ${flush ? 'viewer-main' : ''}`}>
-        <Outlet />
+        <div key={loc.pathname} className="page-enter"><Outlet /></div>
       </main>
       <nav className="tabbar" aria-label="Main">
-        <NavLink to="/" end className={({ isActive }) => `tab ${isActive ? 'active' : ''}`}><Icon name="home" /> Home</NavLink>
-        <NavLink to="/scans" className={({ isActive }) => `tab ${isActive ? 'active' : ''}`}><Icon name="scans" /> Scans</NavLink>
-        <NavLink to="/capture" className="tab-capture" aria-label="New capture"><span className="capture-orb"><span><Icon name="camera" /></span></span></NavLink>
-        <NavLink to="/upload" className={({ isActive }) => `tab ${isActive ? 'active' : ''}`}><Icon name="upload" /> Upload</NavLink>
-        <NavLink to="/profile" className={({ isActive }) => `tab ${isActive ? 'active' : ''}`}><Icon name="user" /> Profile</NavLink>
+        <div className="tabbar-inner">
+          <NavLink to="/" end className={({ isActive }) => `tab ${isActive ? 'active' : ''}`}><Icon name="home" /> Home</NavLink>
+          <NavLink to="/scans" className={({ isActive }) => `tab ${isActive ? 'active' : ''}`}><Icon name="scans" /> Scans</NavLink>
+          <NavLink to="/capture" className="tab-capture" aria-label="New capture"><span className="capture-orb"><span><Icon name="camera" /></span></span></NavLink>
+          <NavLink to="/upload" className={({ isActive }) => `tab ${isActive ? 'active' : ''}`}><Icon name="upload" /> Upload</NavLink>
+          <NavLink to="/profile" className={({ isActive }) => `tab ${isActive ? 'active' : ''}`}><Icon name="user" /> Profile</NavLink>
+        </div>
       </nav>
     </div>
   );

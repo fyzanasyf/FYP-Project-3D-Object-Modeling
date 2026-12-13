@@ -7,7 +7,7 @@ import { rampColor, classColor, hexToRgb } from '../processing/labels.js';
 import { SRGB_TO_LINEAR, linearizeColors } from './build.js';
 
 export class Viewer {
-  constructor(container, { background = '#1D2128' } = {}) {
+  constructor(container, { background = '#090b14' } = {}) {
     this.container = container;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -203,7 +203,10 @@ export class Viewer {
     this.camera.near = r / 200;
     this.camera.far = r * 50;
     this.camera.updateProjectionMatrix();
-    const dist = r / Math.sin((this.camera.fov * Math.PI) / 360) * 0.9;
+    // fit the bounding sphere with some breathing room, using the narrower of the two view angles
+    const vFov = (this.camera.fov * Math.PI) / 180;
+    const hFov = 2 * Math.atan(Math.tan(vFov / 2) * this.camera.aspect);
+    const dist = (r / Math.sin(Math.min(vFov, hFov) / 2)) * 1.05;
     this.camera.position.set(c.x + dist * 0.55, c.y + dist * 0.45, c.z + dist * 0.7);
     this.controls.target.copy(c);
     this.root.rotation.set(0, 0, 0);

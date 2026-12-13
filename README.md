@@ -124,7 +124,8 @@ npm run test:orbit          # 360° reconstruction on a synthetic mug with known
 4. Click **Deploy**.
 5. Add file storage: open the project → **Storage** → **Create** → **Blob**. Choose **public** access and connect it to the project. Vercel adds `BLOB_READ_WRITE_TOKEN` for you.
 6. **Redeploy** (Deployments → ⋯ → Redeploy) so the new variable is picked up.
-7. Open `https://your-project.vercel.app/api/health`. You should see `"db":"connected"` and `"storage":"blob"`.
+7. **AI 3D models (recommended):** create an account at fal.ai, add a little credit (TRELLIS costs about US$0.02 per model), create an API key (Dashboard › Keys), and add it in Vercel as `FAL_KEY`. Optional: `AI3D_DAILY_LIMIT` (models per user per day, default 25). Redeploy. Without a key the app falls back to Hugging Face's free GPUs, which allow only about one model a day.
+8. Open `https://your-project.vercel.app/api/health`. You should see `"db":"connected"`, `"storage":"blob"` and, with an AI key, `"FAL_KEY": true`.
 
 `vercel.json` sends every `/api/*` request to the Express function and serves the React app for every other route.
 
@@ -158,6 +159,8 @@ If AR Quick Look does not open from the home-screen app, open the same page in S
 { "title": "Bedroom", "units": "m", "upAxis": "y", "device": "iPhone 15 Pro", "capturedAt": "2026-12-10T14:30:00Z", "source": "ios-app" }
 ```
 
+**Look and feel.** The interface uses a "liquid glass" design: frosted glass surfaces over a slowly drifting aurora, glossy gradient buttons, liquid icon tiles, a floating tab bar and spring animations. Animations switch off when the phone's *Reduce Motion* setting is on.
+
 **Viewer.** Drag to orbit, pinch to zoom, two fingers to pan. Modes: Colour, Height, Labels, Surface. The **AI** tab shows the class legend (tap a class to hide it), detected objects and suggested dimensions. The **Measure** tab measures two-point distances. **Calibrate scale** fixes the size of camera scans: tap both ends of something you know (an A4 sheet is 29.7 cm), enter the real length, and every measurement updates.
 
 **AR.** Open a scan and tap **AR**. Choose real size or table-top size, tap **Prepare AR model**, then **Open in AR Quick Look**. Point clouds become a coloured voxel model, because AR viewers need surfaces.
@@ -180,7 +183,8 @@ The web app already accepts LiDAR scans. A small Swift app only has to produce a
 
 ## 10. About the AI (useful for your viva)
 
-- **AI image-to-3D (`src/lib/ai/cloud3d.js`):** TRELLIS (Microsoft, 2024) is a generative model trained on hundreds of thousands of 3D objects. From one or several photos it predicts a sparse 3D structure and a structured latent that decodes into a textured mesh, including the sides the camera did not see. It runs on a free Hugging Face ZeroGPU Space and is called from the browser with the official Gradio client; the Space's own background-removal step cuts the object out first, so the background never becomes part of the model. TRELLIS.2 is the backup when the first Space is down. Results come back without a real size, so the user enters the object's height.
+- **AI image-to-3D (`src/lib/ai/cloud3d.js`, `server/routes/ai3d.js`):** with `FAL_KEY` set, the browser sends up to four JPEG photos (as data URIs) to `POST /api/ai3d/jobs`; the server submits them to TRELLIS on fal.ai's queue (`fal-ai/trellis`, or `fal-ai/trellis/multi` for several views), stores the job in the `aijobs` collection and the browser polls `GET /api/ai3d/jobs/:id` until the GLB URL is ready, then downloads it directly. The key never reaches the browser, and each user is limited to `AI3D_DAILY_LIMIT` models a day.
+- **AI image-to-3D, how the model works:** TRELLIS (Microsoft, 2024) is a generative model trained on hundreds of thousands of 3D objects. From one or several photos it predicts a sparse 3D structure and a structured latent that decodes into a textured mesh, including the sides the camera did not see. It runs on a free Hugging Face ZeroGPU Space and is called from the browser with the official Gradio client; the Space's own background-removal step cuts the object out first, so the background never becomes part of the model. TRELLIS.2 is the backup when the first Space is down. Results come back without a real size, so the user enters the object's height.
 - **360° object reconstruction (multi-view, on the phone, `src/lib/orbit/geometry.js`):**
   1. *Camera poses.* Each photo is a pinhole camera on a sphere around the object, looking at its centre. With the gyroscope, yaw, pitch and roll come from the phone's orientation sensor (W3C DeviceOrientation, converted to a Y-up frame). For imported photos or video, the walking direction, camera height and covered arc are unknown: every combination is carved at low resolution and the one whose visual hull agrees best with all silhouettes wins.
   2. *Silhouettes (AI).* ISNet (DIS, salient-object segmentation) or U²-Net-p cuts the object out of every view; the largest central blob is kept.

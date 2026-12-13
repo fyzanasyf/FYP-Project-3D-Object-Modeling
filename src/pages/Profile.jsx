@@ -66,9 +66,9 @@ export default function Profile() {
             <h3 style={{ margin: 0 }}>Online AI 3D models</h3>
             <label className="check" style={{ padding: 0 }}>
               <input type="checkbox" checked={cloud} onChange={(e) => { setCloud(e.target.checked); setCloudEnabled(e.target.checked); }} />
-              <span><b>Build object models with online AI</b><br /><span className="small muted">Photos are sent to the free TRELLIS model on Hugging Face, which builds a clean, textured model of just the object. When it is off or unavailable, models are built on this phone.</span></span>
+              <span><b>Build object models with online AI</b><br /><span className="small muted">Photos are sent to the TRELLIS AI (through this app's server on fal.ai, or Hugging Face's free GPUs as a backup), which builds a clean, textured model of just the object. When it is off, models are built on this phone.</span></span>
             </label>
-            <Field label="Hugging Face token (optional)" hint="Without a token the free GPU allows only a few models a day. Create a free account at huggingface.co, then Settings › Access Tokens › New token (Read), and paste it here. It is stored only on this device.">
+            <Field label="Hugging Face token (optional backup)" hint="Only used when the server has no fal.ai key. The free Hugging Face GPU allows about one model a day without a token. Create a free account at huggingface.co, then Settings › Access Tokens › New token (Read), and paste it here. It is stored only on this device.">
               <input className="input" type="password" autoComplete="off" placeholder="hf_…" value={token} onChange={(e) => setToken(e.target.value)} />
             </Field>
             <div className="row">

@@ -2,6 +2,7 @@
 //   360° object   walk around an object; many views are fused into one closed 3D model (default)
 //   Single photo  one photo → AI model of the object, or a depth relief of the whole scene
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { PageHead, Segmented } from '../components/UI.jsx';
 import OrbitCapture from './capture/OrbitCapture.jsx';
 import PhotoCapture from './capture/PhotoCapture.jsx';
@@ -10,7 +11,9 @@ const KEY = 'voxa.captureMode';
 const readMode = () => { try { return localStorage.getItem(KEY) === 'photo' ? 'photo' : 'orbit'; } catch { return 'orbit'; } };
 
 export default function Capture() {
-  const [mode, setMode] = useState(readMode);
+  const [params] = useSearchParams();
+  const asked = params.get('mode');
+  const [mode, setMode] = useState(() => (asked === 'photo' || asked === 'orbit' ? asked : readMode()));
   const choose = (m) => { setMode(m); try { localStorage.setItem(KEY, m); } catch { /* private mode */ } };
   return (
     <>

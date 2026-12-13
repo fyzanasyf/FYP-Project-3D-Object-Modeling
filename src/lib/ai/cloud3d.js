@@ -1,14 +1,14 @@
-// AI image-to-3D through free Hugging Face GPU Spaces (ZeroGPU). One or more photos of an object go
-// in; a closed, textured GLB of just that object comes back. The Space removes the background itself
-// (its /preprocess_image step), so nothing behind the object ends up in the model.
+// AI image-to-3D. One or more photos of an object go in; a closed, textured GLB of just that object
+// comes back (the model removes the background itself, so nothing behind the object is modelled).
 //
-//   1. TRELLIS (Microsoft, community Space)  – takes several views of the same object ("multi-image")
-//   2. TRELLIS.2 (Microsoft)                  – single image, newer model, used if (1) is down
+//   1. TRELLIS on fal.ai, through this app's server (/api/ai3d, key in FAL_KEY). Reliable, no daily
+//      GPU quota, about US$0.02 per model, and it takes several views of the same object.
+//   2. TRELLIS / TRELLIS.2 on free Hugging Face ZeroGPU Spaces, called straight from the browser.
+//      Free, but the GPU allowance is tiny (about one model a day without a token).
 //
-// Free GPU time is limited per user per day. Without a token every network address gets a small
-// anonymous quota; a free Hugging Face token (Profile) raises it. When the quota is used up or a Space
-// is down, callers fall back to the on-phone reconstruction.
+// When every service fails, callers fall back to the on-phone reconstruction.
 import { Client, handle_file } from '@gradio/client';
+import { api, getConfig } from '../api.js';
 
 const TOKEN_KEY = 'voxa.hfToken';
 const CLOUD_KEY = 'voxa.cloudAI';
@@ -84,6 +84,36 @@ function classify(message) {
   return new CloudError(text.slice(0, 300));
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const toDataUrl = (blob) => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => rej(fr.error); fr.readAsDataURL(blob); });
+
+/** TRELLIS on fal.ai through the app's own server (which holds the key). */
+async function viaServer(images, onStatus) {
+  onStatus('Sending the photos to the AI');
+  const uris = await Promise.all(images.slice(0, 4).map(toDataUrl));
+  let job;
+  try { job = await api('/api/ai3d/jobs', { method: 'POST', body: { images: uris } }); }
+  catch (e) { throw new CloudError(e.message, e.status === 429 || e.status === 402 ? 'quota' : e.status === 0 ? 'offline' : 'failed'); }
+  const t0 = Date.now();
+  let misses = 0;
+  while (Date.now() - t0 < 8 * 60 * 1000) {
+    await sleep(2500);
+    let s;
+    try { s = await api(`/api/ai3d/jobs/${job.id}`); misses = 0; }
+    catch (e) { if (++misses > 4) throw new CloudError(e.message, e.status === 0 ? 'offline' : 'failed'); continue; }
+    if (s.status === 'completed') {
+      onStatus('Downloading the model');
+      const res = await fetch(s.meshUrl);
+      if (!res.ok) throw new CloudError(`Could not download the model (${res.status}).`);
+      return { glb: await res.arrayBuffer(), service: 'TRELLIS (fal.ai)', space: job.model, views: Math.min(4, images.length) };
+    }
+    if (s.status === 'failed') throw new CloudError(s.error || 'The AI could not build a model from these photos.');
+    const secs = Math.round((Date.now() - t0) / 1000);
+    onStatus(s.status === 'queued' ? `Waiting for a free GPU${s.position != null ? ` (position ${s.position + 1})` : ''}` : `Building the 3D model · ${secs} s`);
+  }
+  throw new CloudError('The AI took too long. Try again.');
+}
+
 /**
  * Builds a textured 3D model of the object in the photos.
  * @param {Blob[]} images  photos of the same object (the first is the main view)
@@ -95,6 +125,19 @@ export async function generateObject(images, { onStatus = () => {}, token = getH
   if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new CloudError('This device is offline.', 'offline');
   const t0 = performance.now();
   let lastErr = null;
+  const cfg = await getConfig().catch(() => ({}));
+  if (cfg.ai3d === 'fal') {
+    try {
+      const r = await viaServer(images, onStatus);
+      if (r.glb.byteLength < 1000) throw new CloudError('The AI returned an empty model.');
+      return { ...r, ms: Math.round(performance.now() - t0) };
+    } catch (e) {
+      lastErr = e instanceof CloudError ? e : classify(e);
+      console.warn('[cloud3d] fal.ai:', e);
+      if (lastErr.kind === 'offline') throw lastErr;
+      onStatus('Trying the free AI service instead');
+    }
+  }
   for (const svc of SERVICES) {
     try {
       onStatus(`Connecting to ${svc.name}`);
