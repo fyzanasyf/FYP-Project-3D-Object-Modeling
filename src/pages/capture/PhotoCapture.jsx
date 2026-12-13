@@ -12,6 +12,9 @@ import { Viewer } from '../../lib/three/Viewer.js';
 import { pointsObject, texturedMeshObject, exportGLB } from '../../lib/three/build.js';
 import { writePLY } from '../../lib/ply.js';
 import { validateScanFile, uploadAndRegister } from '../../lib/scanCreate.js';
+import { generateObject, cloudEnabled } from '../../lib/ai/cloud3d.js';
+import { loadGlbModel } from '../../lib/three/glbModel.js';
+import AIResult from './AIResult.jsx';
 
 const MODEL_SIDE = 512; // pixels on the long side fed to the networks
 const TEXTURE_SIDE = 1280;
@@ -49,6 +52,10 @@ export default function PhotoCapture() {
   const [title, setTitle] = useState('');
   const [saveProgress, setSaveProgress] = useState(null);
   const [error, setError] = useState('');
+  const [target, setTarget] = useState('object'); // object = model just the object; scene = depth relief of everything
+  const [cloudStatus, setCloudStatus] = useState('');
+  const [cloudModel, setCloudModel] = useState(null);
+  const [notice, setNotice] = useState('');
 
   const stopCamera = () => { streamRef.current?.getTracks().forEach((t) => t.stop()); streamRef.current = null; };
   useEffect(() => () => { stopCamera(); workerRef.current?.terminate(); viewerRef.current?.dispose(); }, []);
@@ -115,7 +122,30 @@ export default function PhotoCapture() {
     img.src = URL.createObjectURL(f);
   };
 
-  const run = () => {
+  const build = () => {
+    setNotice('');
+    if (target === 'scene') return run();
+    return cloudEnabled() ? runCloud() : run({ cutout: true, depthRatio: 1.6 });
+  };
+
+  // Object mode: the AI image-to-3D service builds a closed, textured model of just the object.
+  // If it is unavailable, the phone builds a cut-out depth relief of the object instead.
+  const runCloud = async () => {
+    setError(''); setCloudStatus('Preparing the photo'); setPhase('cloud');
+    try {
+      const blob = await new Promise((r) => photo.texture.toBlob(r, 'image/jpeg', 0.92));
+      const r = await generateObject([blob], { onStatus: setCloudStatus });
+      setCloudStatus('Preparing the model');
+      const m = await loadGlbModel(r.glb, { unitHeight: true });
+      setCloudModel({ ...m, service: r.service, space: r.space, views: r.views, ms: r.ms });
+      setPhase('airesult');
+    } catch (e) {
+      setNotice(`${e.message} Building a cut-out relief of the object on this phone instead (front side only).`);
+      run({ cutout: true, depthRatio: 1.6 });
+    }
+  };
+
+  const run = (override = {}) => {
     setError(''); setStages({}); setDownload(null); setPhase('running');
     const ctx = photo.input.getContext('2d');
     const imgData = ctx.getImageData(0, 0, photo.input.width, photo.input.height);
@@ -133,7 +163,7 @@ export default function PhotoCapture() {
     w.postMessage({
       type: 'run',
       image: { data: imgData.data, width: imgData.width, height: imgData.height },
-      options: { ...opts, device: user?.preferences?.aiDevice === 'webgpu' ? 'webgpu' : 'wasm' },
+      options: { ...opts, ...override, device: user?.preferences?.aiDevice === 'webgpu' ? 'webgpu' : 'wasm' },
     });
   };
 
@@ -242,14 +272,43 @@ export default function PhotoCapture() {
         </div>
       )}
 
-      {(phase === 'review' || phase === 'running') && photo && (
+      {notice && (phase === 'running' || phase === 'result') && <div className="note-box small" style={{ marginBottom: 14 }}>{notice}</div>}
+
+      {phase === 'airesult' && cloudModel && (
+        <AIResult model={cloudModel} photos={[photo.texture]} source="photo" onBack={() => setPhase('review')} />
+      )}
+
+      {(phase === 'review' || phase === 'running' || phase === 'cloud') && photo && (
         <div className="grid-2" style={{ alignItems: 'start' }}>
           <div className="camera-stage" style={{ aspectRatio: `${photo.texture.width} / ${photo.texture.height}` }}>
             <img src={photo.url} alt="Captured photo" />
           </div>
           <div className="stack">
-            {phase === 'review' ? (
+            {phase === 'cloud' ? (
               <div className="panel stack">
+                <h3 style={{ margin: 0 }}>Building with AI</h3>
+                <div className="row small"><span className="spinner" /> <span>{cloudStatus}</span></div>
+                <p className="tiny muted" style={{ margin: 0 }}>The free AI service may queue requests for a moment. Keep this page open.</p>
+              </div>
+            ) : phase === 'review' && target === 'object' ? (
+              <div className="panel stack">
+                <div className="field"><span>What to build</span>
+                  <Segmented label="What to build" value={target} onChange={setTarget} options={[{ value: 'object', label: 'The object' }, { value: 'scene', label: 'Whole scene' }]} />
+                  <small>{cloudEnabled()
+                    ? 'The photo goes to the free TRELLIS AI on Hugging Face, which removes the background and builds a complete, textured 3D model of just the object (about 1 minute). For the best result, photograph the whole object from slightly above, against a plain background.'
+                    : 'Online AI is switched off in Profile, so the phone cuts the object out of the photo and builds a depth relief of its front side.'}</small>
+                </div>
+                <div className="row">
+                  <button className="btn secondary" onClick={reset}>Retake</button>
+                  <button className="btn depth" style={{ flex: 1 }} onClick={build}><Icon name="spark" /> Build 3D model</button>
+                </div>
+              </div>
+            ) : phase === 'review' ? (
+              <div className="panel stack">
+                <div className="field"><span>What to build</span>
+                  <Segmented label="What to build" value={target} onChange={setTarget} options={[{ value: 'object', label: 'The object' }, { value: 'scene', label: 'Whole scene' }]} />
+                  <small>Depth relief of everything in the photo: best for the corner of a room.</small>
+                </div>
                 <Field label={`Distance to the subject: ${opts.subjectDistance.toFixed(1)} m`} hint="Sets the scale of the model. You can calibrate it exactly later with a known length.">
                   <input className="range" type="range" min="0.3" max="5" step="0.1" value={opts.subjectDistance} onChange={(e) => setOpts({ ...opts, subjectDistance: +e.target.value })} />
                 </Field>
@@ -273,7 +332,7 @@ export default function PhotoCapture() {
                 <p className="tiny muted" style={{ margin: 0 }}>Models download once (about 30–70 MB in total) and are cached on the device.</p>
                 <div className="row">
                   <button className="btn secondary" onClick={reset}>Retake</button>
-                  <button className="btn depth" style={{ flex: 1 }} onClick={run}><Icon name="spark" /> Build 3D model</button>
+                  <button className="btn depth" style={{ flex: 1 }} onClick={build}><Icon name="spark" /> Build 3D model</button>
                 </div>
               </div>
             ) : (

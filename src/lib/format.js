@@ -36,4 +36,4 @@ export function when(d) {
 export const STATUS_LABEL = {
   uploaded: 'Uploaded', validated: 'Waiting to process', processing: 'Processing', ready: 'Ready', failed: 'Needs attention',
 };
-export const SOURCE_LABEL = { camera: 'Camera', upload: 'PLY upload', 'ios-app': 'iOS LiDAR app', demo: 'Demo room' };
+export const SOURCE_LABEL = { camera: 'Camera', upload: 'PLY upload', 'ios-app': 'iOS LiDAR app', demo: 'Demo' };

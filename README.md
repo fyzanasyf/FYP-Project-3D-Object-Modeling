@@ -2,7 +2,7 @@
 
 Final year project: **3D object modelling with LiDAR in AR**, built as an installable web app (PWA) for iPhone.
 
-For now, capture uses the **iPhone camera** in place of LiDAR. In **360° object** mode the user walks once around an object: the gyroscope records where each of 24 photos was taken, AI background removal cuts the object out of every view, monocular depth recovers hollow parts, and all views are fused into one closed, coloured 3D model. **Single photo** mode turns one photo into a depth relief (useful for room corners). Pretrained detection and segmentation models label the 3D model. PLY files from any LiDAR app can be uploaded too, so the pipeline is ready for when the LiDAR iOS app is added.
+For now, capture uses the **iPhone camera** in place of LiDAR. Photos of an object go to a free **AI image-to-3D** model (TRELLIS on Hugging Face), which removes the background and builds a clean, textured 3D model of just that object; if the AI service is unavailable, the phone builds the model itself. In **360° object** mode the user walks once around an object: the gyroscope records where each of 24 photos was taken, AI background removal cuts the object out of every view, monocular depth recovers hollow parts, and all views are fused into one closed, coloured 3D model. **Single photo** mode turns one photo into a depth relief (useful for room corners). Pretrained detection and segmentation models label the 3D model. PLY files from any LiDAR app can be uploaded too, so the pipeline is ready for when the LiDAR iOS app is added.
 
 Stack: React.js + Vite (frontend, PWA) · Node.js + Express.js (REST API on Vercel Functions) · MongoDB Atlas · Vercel Blob (file storage) · Three.js (3D, AR export) · transformers.js / ONNX Runtime Web (AI in the browser).
 
@@ -14,7 +14,7 @@ Everything runs on free tiers: Vercel Hobby, MongoDB Atlas M0 and Vercel Blob's 
 
 | Module | Where it lives | What it does in this build |
 |---|---|---|
-| M1 LiDAR data acquisition | `src/pages/capture/*`, `src/workers/orbit.worker.js`, `src/lib/orbit/*`, `src/workers/ai.worker.js`, `src/lib/ai/*` | **360° object capture** (gyroscope-guided ring of photos → ISNet / U²-Net-p silhouettes + Depth Anything V2 → multi-view reconstruction) and **single-photo depth capture** both produce a PLY with metadata. LiDAR comes later through the iOS app (section 9). |
+| M1 LiDAR data acquisition | `src/pages/capture/*`, `src/lib/ai/cloud3d.js`, `src/workers/orbit.worker.js`, `src/lib/orbit/*`, `src/workers/ai.worker.js`, `src/lib/ai/*` | **AI image-to-3D** (TRELLIS, Hugging Face) from 1–4 photos, **360° object capture** (gyroscope-guided ring of photos → ISNet / U²-Net-p silhouettes + Depth Anything V2 → multi-view reconstruction) and **single-photo depth capture** both produce a PLY with metadata. LiDAR comes later through the iOS app (section 9). |
 | M2 Data transfer | `src/lib/storage.js`, `server/routes/uploads.js` | HTTPS upload straight from the browser to Vercel Blob with a short-lived token. Manual web upload page. |
 | M3 Data validation | `shared/validation.js` (used by browser **and** server), `src/lib/scanCreate.js` | File type and size, PLY header, encoding, vertex properties, truncation, metadata, units, up axis, SHA-256 checksum. The server re-checks everything and re-hashes the stored file. |
 | M4 Data processing | `src/lib/processing/*`, `src/workers/process.worker.js`, `src/lib/jobRunner.js` | Parse (ASCII and binary PLY), unit/axis normalisation, flyer removal, voxel downsampling, outlier filter, statistics, GLB export. |
@@ -61,6 +61,9 @@ src/
   lib/
     processing/           Pure processing code (core, scene AI, labels, pipeline, demo room)
     ai/models.js          Model list and loading (download progress, WebGPU → WASM fallback)
+    ai/cloud3d.js         AI image-to-3D through Hugging Face Spaces (TRELLIS, TRELLIS.2)
+    three/glbModel.js     GLB → normalised mesh + coloured surface points (AI models, demo scans)
+    demoScans.js          Built-in demo scans (CC0 photogrammetry, public/demo/)
     ai/lift.js            Depth map → 3D points/mesh, 2D results → 3D
     orbit/geometry.js     360° reconstruction: poses, visual hull, depth carving, surface, colour
     orbit/capture.js      Motion sensors, frame grabbing, photo / video import
@@ -139,9 +142,13 @@ If AR Quick Look does not open from the home-screen app, open the same page in S
 
 ## 8. Using the app
 
-**360° object capture (default).** Put the object on a table with room to walk around it, in good light. Tap **Start 360° capture** and allow camera and motion access. Aim at the object and take the first photo; then walk slowly around it, keeping it inside the frame at about the same distance. The ring in the corner fills in as the phone takes a photo every 15° by itself (the shutter button also works). After a full circle (24 views, at least 8) the review screen opens: set your distance from the object (this sets the model's size), pick the detail level and tap **Build 3D model**. Without a gyroscope (desktop, or motion access refused) take one photo, step about 15° around, and repeat. You can also **Choose photos** (8–48, in order around the object) or **Choose a video** of one slow circle; camera positions are then solved automatically. The first run downloads the models (about 30–150 MB depending on detail, cached afterwards). Check the preview (surface, points, camera positions, AI cut-outs), give it a title and save.
+**Demo scans.** The Home page lists three real photogrammetry scans (avocado, water bottle, barramundi fish; CC0 from the Khronos glTF Sample Assets). Tapping one copies it into your scans and processes it, so you can view, measure and place it in AR immediately.
 
-**Single-photo capture.** Switch to **Single photo** and photograph the corner of a room or a scene. Set the distance to the subject and the scene depth, then tap **Build 3D model**. This makes a depth relief, not a closed model.
+**AI object models (default).** In both capture modes, **Build with: AI model (online)** sends the photos (up to 4 views spread around the object) to the free TRELLIS model on Hugging Face. It cuts out the object, builds a closed textured mesh in about a minute, and Voxa names it with DETR. Enter the object's real height (AI models have no real size) and save. The free GPU allows only a few models a day per network; add a free Hugging Face token in **Profile › Online AI 3D models** for more (it is stored only on the device). If the service is busy, offline or out of quota, the phone builds the model instead. Switch online AI off in Profile to keep every photo on the device.
+
+**360° object capture.** Put the object on a table with room to walk around it, in good light. Tap **Start 360° capture** and allow camera and motion access. Aim at the object and take the first photo; then walk slowly around it, keeping it inside the frame at about the same distance. The ring in the corner fills in as the phone takes a photo every 15° by itself (the shutter button also works). After a full circle (24 views, at least 8) the review screen opens: set your distance from the object (this sets the model's size), pick the detail level and tap **Build 3D model**. Without a gyroscope (desktop, or motion access refused) take one photo, step about 15° around, and repeat. You can also **Choose photos** (8–48, in order around the object) or **Choose a video** of one slow circle; camera positions are then solved automatically. The first run downloads the models (about 30–150 MB depending on detail, cached afterwards). Check the preview (surface, points, camera positions, AI cut-outs), give it a title and save.
+
+**Single-photo capture.** Switch to **Single photo**. **The object** builds an AI model of the object in the photo (or, without the online AI, a depth relief of just the cut-out object). **Whole scene** makes a depth relief of everything in the photo, for the corner of a room: set the distance to the subject and the scene depth, then tap **Build 3D model**.
 
 **Upload.** Choose a `.ply` file (ASCII or binary, up to 200 MB), optionally with a `metadata.json`, set the units and up axis, and check the validation list. **Use the demo room** generates a synthetic room so you can demonstrate the whole pipeline without any files.
 
@@ -173,7 +180,8 @@ The web app already accepts LiDAR scans. A small Swift app only has to produce a
 
 ## 10. About the AI (useful for your viva)
 
-- **360° object reconstruction (multi-view, `src/lib/orbit/geometry.js`):**
+- **AI image-to-3D (`src/lib/ai/cloud3d.js`):** TRELLIS (Microsoft, 2024) is a generative model trained on hundreds of thousands of 3D objects. From one or several photos it predicts a sparse 3D structure and a structured latent that decodes into a textured mesh, including the sides the camera did not see. It runs on a free Hugging Face ZeroGPU Space and is called from the browser with the official Gradio client; the Space's own background-removal step cuts the object out first, so the background never becomes part of the model. TRELLIS.2 is the backup when the first Space is down. Results come back without a real size, so the user enters the object's height.
+- **360° object reconstruction (multi-view, on the phone, `src/lib/orbit/geometry.js`):**
   1. *Camera poses.* Each photo is a pinhole camera on a sphere around the object, looking at its centre. With the gyroscope, yaw, pitch and roll come from the phone's orientation sensor (W3C DeviceOrientation, converted to a Y-up frame). For imported photos or video, the walking direction, camera height and covered arc are unknown: every combination is carved at low resolution and the one whose visual hull agrees best with all silhouettes wins.
   2. *Silhouettes (AI).* ISNet (DIS, salient-object segmentation) or U²-Net-p cuts the object out of every view; the largest central blob is kept.
   3. *Pose refinement.* For each view in turn, yaw, pitch, roll, distance and image offset are adjusted to maximise the IoU between that view's silhouette and the projection of the hull carved from all *other* views (leave-one-out silhouette consistency). The mean distance is renormalised every round, because a common scale cannot be observed from images. Views that still disagree (a failed cut-out) are left out.
@@ -241,6 +249,8 @@ All routes except `health`, `config`, `auth/register` and `auth/login` need `Aut
 - **Uploads fail with 403 from Blob:** the store must allow public access.
 - **Camera does not open:** use the HTTPS Vercel URL, allow camera access in Settings › Safari › Camera, or import photos / a video.
 - **The 360° ring does not fill by itself:** motion access was refused or the browser has no gyroscope. Use the shutter button and step about 15° between photos, or allow Motion & Orientation Access in Settings › Apps › Safari and start again.
+- **"The free AI GPU allowance is used up":** Hugging Face gives each network a small free GPU quota per day. Add a free token in Profile (huggingface.co › Settings › Access Tokens › New token, type Read), or wait; meanwhile the phone builds the models.
+- **The AI model looks wrong:** photograph the whole object, filling most of the frame, from slightly above, against a plain background, without other objects in view. For 360° captures, keep it centred while walking around it.
 - **The 360° model is lumpy or too fat:** keep the object centred at the same distance, use a plain background that contrasts with the object, avoid walking past other objects, and make a full circle. The result panel shows how well the views agreed and which cut-outs were left out.
 - **The AI step is slow the first time:** that is the model download. Later runs use the cached models. Choose **Fast** detail on older phones.
 - **The phone runs out of memory on a large PLY:** lower **Maximum points** on the processing screen or in Profile.

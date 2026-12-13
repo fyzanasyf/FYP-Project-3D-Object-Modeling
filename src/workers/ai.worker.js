@@ -6,6 +6,7 @@
 import { RawImage } from '@huggingface/transformers';
 import { loadModel } from '../lib/ai/models.js';
 import { buildDepthCloud, masksToLabelMap, liftDetections } from '../lib/ai/lift.js';
+import { cleanMask, morph } from '../lib/orbit/geometry.js';
 
 const post = (msg, transfer) => self.postMessage(msg, transfer || []);
 const load = (kind, device) => loadModel(kind, device, post);
@@ -49,11 +50,23 @@ self.onmessage = async (e) => {
       post({ type: 'stage', key: 'segment', status: 'done', message: `${classes.length - 1} classes found` });
     } else post({ type: 'stage', key: 'segment', status: 'skipped' });
 
+    // Object mode: AI background removal keeps only the object's pixels, so nothing behind it is modelled
+    let keepMask = null;
+    if (options.cutout) {
+      post({ type: 'stage', key: 'build', status: 'running', message: 'Cutting out the object' });
+      const matte = await load('matteFast', device);
+      models.matte = matte.model;
+      const mask = cleanMask(await matte.run(rgb), image.width, image.height);
+      keepMask = morph(mask, image.width, image.height, -1);
+      let area = 0;
+      for (let i = 0; i < keepMask.length; i++) area += keepMask[i];
+      if (area < keepMask.length * 0.005) throw new Error('No clear object was found in the photo. Fill the frame with the object against a plain background.');
+    }
     post({ type: 'stage', key: 'build', status: 'running', message: 'Building 3D points' });
     const cloud = buildDepthCloud({
       depth, width: image.width, height: image.height, rgba: image.data,
       fovDeg: options.fovDeg, subjectDistance: options.subjectDistance, depthRatio: options.depthRatio,
-      maxGrid: options.maxGrid || 256, labelMap,
+      maxGrid: options.maxGrid || 256, labelMap, keepMask,
     });
     post({ type: 'stage', key: 'build', status: 'done', message: `${(cloud.positions.length / 3).toLocaleString()} points` });
 

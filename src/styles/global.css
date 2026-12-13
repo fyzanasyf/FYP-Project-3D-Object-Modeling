@@ -303,6 +303,12 @@ h3 { font-size: 17px; margin: 0 0 6px; font-weight: 650; letter-spacing: -0.01em
 .cutout { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: var(--r-sm); background: var(--graphite); display: block; border: 2px solid transparent; }
 .cutout.ignored { border-color: var(--bad); }
 .capture-modes { display: flex; justify-content: center; margin-bottom: 16px; }
+.demo-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); }
+.demo-card { display: flex; align-items: center; gap: 14px; padding: 10px; text-align: left; font: inherit; color: inherit; background: var(--paper); border: 1px solid var(--line); border-radius: var(--r-lg); cursor: pointer; }
+.demo-card:hover:not(:disabled) { border-color: var(--line-strong); }
+.demo-card:disabled { cursor: progress; opacity: 0.85; }
+.demo-card img { width: 72px; height: 72px; flex: none; border-radius: var(--r-md); object-fit: cover; background: #6b6b6b; }
+.demo-card .title { font-weight: 700; margin-bottom: 2px; }
 
 /* ---------- Viewer ---------- */
 .viewer-layout { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }

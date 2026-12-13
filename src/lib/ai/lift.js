@@ -22,9 +22,10 @@ function percentile(sorted, q) {
  * @param {number} [o.maxGrid=256]    max samples along the long side
  * @param {number} [o.dropFar=0.03]   drop the farthest fraction of depth (background haze)
  * @param {Uint8Array} [o.labelMap]   per-pixel class index (0 = unlabelled)
+ * @param {Uint8Array} [o.keepMask]   only pixels set here become points (object cut-out)
  */
 export function buildDepthCloud(o) {
-  const { depth, width: W, height: H, rgba, fovDeg = 69, subjectDistance = 1.2, depthRatio = 3, maxGrid = 256, dropFar = 0.03, labelMap = null } = o;
+  const { depth, width: W, height: H, rgba, fovDeg = 69, subjectDistance = 1.2, depthRatio = 3, maxGrid = 256, dropFar = 0.03, labelMap = null, keepMask = null } = o;
   // Robust normalisation
   const sample = [];
   const sstep = Math.max(1, Math.floor((W * H) / 40000));
@@ -53,8 +54,9 @@ export function buildDepthCloud(o) {
   for (let gy = 0; gy < gh; gy++) {
     for (let gx = 0; gx < gw; gx++) {
       const x = gx * step, y = gy * step, i = y * W + x;
+      if (keepMask && !keepMask[i]) continue;
       const t = dn(i);
-      if (t < dropFar) continue;
+      if (!keepMask && t < dropFar) continue;
       const z = toZ(t);
       vid[gy * gw + gx] = pos.length / 3;
       pos.push(((x - cx) * z) / f, (-(y - cy) * z) / f, -z);

@@ -1,17 +1,37 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import DepthHero from '../components/DepthHero.jsx';
-import ScanCard from '../components/ScanCard.jsx';
+import ScanCard, { scanHref } from '../components/ScanCard.jsx';
 import Icon, { BrandMark } from '../components/Icon.jsx';
 import { useAuth } from '../lib/auth.jsx';
 import { api } from '../lib/api.js';
 import { bytes, compact, num } from '../lib/format.js';
+import { DEMO_SCANS, findDemoScan, importDemoScan } from '../lib/demoScans.js';
+import { useToast } from '../components/Toast.jsx';
 
 export default function Dashboard() {
   const { user } = useAuth();
   const [stats, setStats] = useState(null);
   const [health, setHealth] = useState(null);
   const [error, setError] = useState('');
+  const [demoBusy, setDemoBusy] = useState(null); // { id, label }
+  const nav = useNavigate();
+  const toast = useToast();
+
+  // Opens a demo scan: the user's copy if it exists, otherwise it is imported and processed first.
+  const openDemo = async (demo) => {
+    if (demoBusy) return;
+    setDemoBusy({ id: demo.id, label: 'Opening' });
+    try {
+      const existing = await findDemoScan(demo.id);
+      if (existing) { nav(scanHref(existing)); return; }
+      const scan = await importDemoScan(demo, user, (pct, label) => setDemoBusy({ id: demo.id, label: `${label} · ${Math.round(pct)}%` }));
+      nav(`/scans/${scan._id}/process`);
+    } catch (e) {
+      toast(e.message, 'bad');
+      setDemoBusy(null);
+    }
+  };
 
   useEffect(() => {
     api('/api/stats').then(setStats).catch((e) => setError(e.message));
@@ -44,6 +64,20 @@ export default function Dashboard() {
         <div className="figure"><b>{stats ? num(stats.ready) : '–'}</b><span>Ready to view</span></div>
         <div className="figure"><b>{stats ? compact(stats.points) : '–'}</b><span>Points captured</span></div>
         <div className="figure"><b>{stats ? num(stats.measurements) : '–'}</b><span>Saved measurements</span></div>
+      </div>
+
+      <h2 className="section">Demo scans</h2>
+      <p className="small muted" style={{ marginTop: -6 }}>Real photogrammetry scans you can open, measure and place in AR straight away.</p>
+      <div className="demo-grid">
+        {DEMO_SCANS.map((d) => (
+          <button key={d.id} type="button" className="demo-card" onClick={() => openDemo(d)} disabled={!!demoBusy}>
+            <img src={d.image} alt="" loading="lazy" />
+            <div className="body">
+              <div className="title">{d.title}</div>
+              <div className="tiny muted">{demoBusy?.id === d.id ? <span className="row" style={{ gap: 6 }}><span className="spinner" /> {demoBusy.label}</span> : d.blurb}</div>
+            </div>
+          </button>
+        ))}
       </div>
 
       <div className="row between" style={{ marginTop: 34 }}>

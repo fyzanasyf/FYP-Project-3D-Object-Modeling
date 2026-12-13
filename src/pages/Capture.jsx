@@ -1,6 +1,6 @@
 // M1 substitute – camera capture. Two modes until the LiDAR iOS app is added:
 //   360° object   walk around an object; many views are fused into one closed 3D model (default)
-//   Single photo  one photo → monocular depth relief (good for room corners and scenes)
+//   Single photo  one photo → AI model of the object, or a depth relief of the whole scene
 import { useState } from 'react';
 import { PageHead, Segmented } from '../components/UI.jsx';
 import OrbitCapture from './capture/OrbitCapture.jsx';
@@ -17,8 +17,8 @@ export default function Capture() {
       <PageHead
         title="New capture"
         sub={mode === 'orbit'
-          ? 'Walk around an object. Voxa takes photos from every side, cuts the object out with AI and builds a complete 3D model.'
-          : 'Photograph a corner of a room or a scene. Voxa estimates depth from the single photo and builds a 3D relief.'}
+          ? 'Walk around an object. Voxa takes photos from every side and AI builds a clean 3D model of just that object.'
+          : 'Photograph an object and AI builds a complete 3D model of it, or switch to Whole scene for a room corner.'}
       />
       <div className="capture-modes">
         <Segmented label="Capture mode" value={mode} onChange={choose}

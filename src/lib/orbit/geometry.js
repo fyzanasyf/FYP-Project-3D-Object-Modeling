@@ -1205,3 +1205,31 @@ function bilinear(rgba, W, H, u, v) {
   }
   return out;
 }
+
+// ---------------------------------------------------------------- object box
+
+/** Oriented 3D box around the model: PCA on the ground plane gives the yaw (three.js rotation.y). */
+export function orientedBox(P, label, score, method = 'multi-view-detr') {
+  const n = P.length / 3;
+  let mx = 0, mz = 0, y0 = Infinity, y1 = -Infinity;
+  for (let i = 0; i < n; i++) { mx += P[i * 3]; mz += P[i * 3 + 2]; y0 = Math.min(y0, P[i * 3 + 1]); y1 = Math.max(y1, P[i * 3 + 1]); }
+  mx /= n; mz /= n;
+  let cxx = 0, czz = 0, cxz = 0;
+  for (let i = 0; i < n; i++) { const dx = P[i * 3] - mx, dz = P[i * 3 + 2] - mz; cxx += dx * dx; czz += dz * dz; cxz += dx * dz; }
+  const a = 0.5 * Math.atan2(2 * cxz, cxx - czz);
+  const ca = Math.cos(a), sa = Math.sin(a);
+  let l0 = Infinity, l1 = -Infinity, m0 = Infinity, m1 = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const x = P[i * 3], z = P[i * 3 + 2];
+    const lx = x * ca + z * sa, lz = -x * sa + z * ca;
+    l0 = Math.min(l0, lx); l1 = Math.max(l1, lx); m0 = Math.min(m0, lz); m1 = Math.max(m1, lz);
+  }
+  const lc = (l0 + l1) / 2, mc = (m0 + m1) / 2;
+  const r = (v) => +v.toFixed(4);
+  return {
+    label, score: +score.toFixed(3),
+    center: { x: r(lc * ca - mc * sa), y: r((y0 + y1) / 2), z: r(lc * sa + mc * ca) },
+    size: { x: r(l1 - l0), y: r(y1 - y0), z: r(m1 - m0) },
+    yaw: r(-a), points: n, method,
+  };
+}

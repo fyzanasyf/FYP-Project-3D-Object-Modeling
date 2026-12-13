@@ -6,9 +6,10 @@ import { useToast } from '../components/Toast.jsx';
 import { useAuth } from '../lib/auth.jsx';
 import { capabilityReport } from '../lib/capabilities.js';
 import { num } from '../lib/format.js';
+import { getHfToken, setHfToken, cloudEnabled, setCloudEnabled } from '../lib/ai/cloud3d.js';
 
 const MODULES = [
-  ['M1', 'LiDAR data acquisition', 'Camera depth capture now; LiDAR through the companion iOS app later', 'partial'],
+  ['M1', 'LiDAR data acquisition', 'Camera capture now (AI image-to-3D, 360° multi-view reconstruction, single-photo depth); LiDAR through the companion iOS app later', 'partial'],
   ['M2', 'Data transfer', 'HTTPS upload straight to Vercel Blob, manual web upload page', 'done'],
   ['M3', 'Data validation', 'Format, PLY structure, metadata, units, SHA-256 (browser and server)', 'done'],
   ['M4', 'Data processing', 'Parse, clean, voxel downsample, statistics, GLB export (Web Worker)', 'done'],
@@ -30,6 +31,8 @@ export default function Profile() {
   const [prefs, setPrefs] = useState(user.preferences || {});
   const [caps, setCaps] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [cloud, setCloud] = useState(cloudEnabled());
+  const [token, setToken] = useState(getHfToken());
   useEffect(() => { capabilityReport().then(setCaps); }, []);
 
   const save = async () => {
@@ -58,6 +61,24 @@ export default function Profile() {
                 options={[{ value: 'auto', label: 'Automatic' }, { value: 'wasm', label: 'CPU' }, { value: 'webgpu', label: 'WebGPU', disabled: !caps?.webgpu }]} />
               <small>Automatic uses the CPU build, which works on every device. WebGPU is faster where it is supported.</small></div>
             <button className="btn" onClick={save} disabled={saving}>{saving && <span className="spinner" />} Save profile</button>
+          </div>
+          <div className="panel stack">
+            <h3 style={{ margin: 0 }}>Online AI 3D models</h3>
+            <label className="check" style={{ padding: 0 }}>
+              <input type="checkbox" checked={cloud} onChange={(e) => { setCloud(e.target.checked); setCloudEnabled(e.target.checked); }} />
+              <span><b>Build object models with online AI</b><br /><span className="small muted">Photos are sent to the free TRELLIS model on Hugging Face, which builds a clean, textured model of just the object. When it is off or unavailable, models are built on this phone.</span></span>
+            </label>
+            <Field label="Hugging Face token (optional)" hint="Without a token the free GPU allows only a few models a day. Create a free account at huggingface.co, then Settings › Access Tokens › New token (Read), and paste it here. It is stored only on this device.">
+              <input className="input" type="password" autoComplete="off" placeholder="hf_…" value={token} onChange={(e) => setToken(e.target.value)} />
+            </Field>
+            <div className="row">
+              <button className="btn secondary small" onClick={() => {
+                const t = token.trim();
+                if (t && !/^hf_[A-Za-z0-9]{20,}$/.test(t)) { toast('That does not look like a Hugging Face token (it starts with hf_).', 'bad'); return; }
+                setHfToken(t); toast(t ? 'Token saved on this device' : 'Token removed');
+              }}>Save token</button>
+              {token && <button className="btn ghost small" onClick={() => { setToken(''); setHfToken(''); toast('Token removed'); }}>Remove</button>}
+            </div>
           </div>
           <div className="panel">
             <h3>This device</h3>

@@ -1,0 +1,8 @@
+Demo scans
+
+avocado.glb, waterbottle.glb, barramundifish.glb and their preview images come from the
+Khronos glTF Sample Assets (https://github.com/KhronosGroup/glTF-Sample-Assets), models
+Avocado, WaterBottle and BarramundiFish. They are dedicated to the public domain under
+CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/).
+
+For Voxa the textures were resized (1024 px base colour, 512 px other maps) and re-encoded as JPEG.

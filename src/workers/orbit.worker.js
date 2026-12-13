@@ -6,13 +6,14 @@
 //                              (pure JS in lib/orbit/geometry.js, unit-tested in scripts/test-orbit.mjs)
 import { RawImage } from '@huggingface/transformers';
 import { loadModel } from '../lib/ai/models.js';
-import { reconstructObject, cleanMask, downsampleMask } from '../lib/orbit/geometry.js';
+import { reconstructObject, cleanMask, downsampleMask, orientedBox } from '../lib/orbit/geometry.js';
 
 const post = (msg, transfer) => self.postMessage(msg, transfer || []);
 const stage = (key, progress, message, status) => post({ type: 'stage', key, progress, message, status: status || (progress >= 1 ? 'done' : 'running') });
 
 self.onmessage = async (e) => {
   const { type, frames, options = {} } = e.data;
+  if (type === 'recognise') { recogniseOnly(frames, options); return; }
   if (type !== 'run') return;
   const t0 = performance.now();
   try {
@@ -144,28 +145,29 @@ function boxIoU(a, b) {
   return ua > 0 ? inter / ua : 0;
 }
 
-/** Oriented 3D box around the model: PCA on the ground plane gives the yaw (three.js rotation.y). */
-function orientedBox(P, label, score) {
-  const n = P.length / 3;
-  let mx = 0, mz = 0, y0 = Infinity, y1 = -Infinity;
-  for (let i = 0; i < n; i++) { mx += P[i * 3]; mz += P[i * 3 + 2]; y0 = Math.min(y0, P[i * 3 + 1]); y1 = Math.max(y1, P[i * 3 + 1]); }
-  mx /= n; mz /= n;
-  let cxx = 0, czz = 0, cxz = 0;
-  for (let i = 0; i < n; i++) { const dx = P[i * 3] - mx, dz = P[i * 3 + 2] - mz; cxx += dx * dx; czz += dz * dz; cxz += dx * dz; }
-  const a = 0.5 * Math.atan2(2 * cxz, cxx - czz);
-  const ca = Math.cos(a), sa = Math.sin(a);
-  let l0 = Infinity, l1 = -Infinity, m0 = Infinity, m1 = -Infinity;
-  for (let i = 0; i < n; i++) {
-    const x = P[i * 3], z = P[i * 3 + 2];
-    const lx = x * ca + z * sa, lz = -x * sa + z * ca;
-    l0 = Math.min(l0, lx); l1 = Math.max(l1, lx); m0 = Math.min(m0, lz); m1 = Math.max(m1, lz);
+/**
+ * Names the object in a few photos without reconstructing it (used for AI-cloud models): the biggest
+ * confident DETR box near the middle of each photo votes for its label.
+ */
+async function recogniseOnly(frames, options) {
+  try {
+    const device = options.device === 'webgpu' && self.navigator?.gpu ? 'webgpu' : 'wasm';
+    const detM = await loadModel('detect', device, post);
+    const votes = new Map();
+    for (const f of frames) {
+      const img = new RawImage(new Uint8ClampedArray(f.data.buffer || f.data), f.width, f.height, 4).rgb();
+      const dets = await detM.pipe(img, { threshold: 0.5, percentage: false });
+      for (const d of dets) {
+        const { xmin, ymin, xmax, ymax } = d.box;
+        const area = ((xmax - xmin) * (ymax - ymin)) / (f.width * f.height);
+        const cx = (xmin + xmax) / 2 / f.width - 0.5, cy = (ymin + ymax) / 2 / f.height - 0.5;
+        const central = Math.max(0, 1 - Math.hypot(cx, cy) * 2);
+        votes.set(d.label, (votes.get(d.label) || 0) + d.score * Math.sqrt(area) * central);
+      }
+    }
+    const top = [...votes.entries()].sort((a, b) => b[1] - a[1])[0];
+    post({ type: 'label', label: top ? top[0] : null, model: detM.model });
+  } catch (err) {
+    post({ type: 'label', label: null, error: err.message || String(err) });
   }
-  const lc = (l0 + l1) / 2, mc = (m0 + m1) / 2;
-  const r = (v) => +v.toFixed(4);
-  return {
-    label, score: +score.toFixed(3),
-    center: { x: r(lc * ca - mc * sa), y: r((y0 + y1) / 2), z: r(lc * sa + mc * ca) },
-    size: { x: r(l1 - l0), y: r(y1 - y0), z: r(m1 - m0) },
-    yaw: r(-a), points: n, method: 'multi-view-detr',
-  };
 }
