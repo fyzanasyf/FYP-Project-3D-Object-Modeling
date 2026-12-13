@@ -39,6 +39,7 @@ export default function Capture() {
 
   const [phase, setPhase] = useState('idle'); // idle | live | review | running | result | saving
   const [camError, setCamError] = useState('');
+  const [needsTap, setNeedsTap] = useState(false);
   const [photo, setPhoto] = useState(null); // { url, texture: canvas, input: canvas }
   const [opts, setOpts] = useState({ subjectDistance: 1.2, depthRatio: 3, fovDeg: 69, segment: true, detect: true, maxGrid: 256 });
   const [stages, setStages] = useState({});
@@ -59,16 +60,37 @@ export default function Capture() {
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false,
-      });
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false,
+        });
+      } catch (e) {
+        if (e.name !== 'OverconstrainedError' && e.name !== 'NotReadableError') throw e;
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+      }
       streamRef.current = stream;
-      setPhase('live');
-      requestAnimationFrame(() => { if (videoRef.current) { videoRef.current.srcObject = stream; videoRef.current.play().catch(() => {}); } });
+      setPhase('live'); // the <video> element is attached to the stream in the effect below, after it exists
     } catch (e) {
-      setCamError(e.name === 'NotAllowedError' ? 'Camera access was blocked. Allow it in Settings › Safari › Camera, or choose a photo instead.' : `Could not open the camera: ${e.message}`);
+      setCamError(e.name === 'NotAllowedError' ? 'Camera access was blocked. Allow it in Settings › Safari › Camera (or Settings › Apps › Safari), or choose a photo instead.' : `Could not open the camera: ${e.message}`);
     }
   };
+
+  // Attach the stream once React has rendered the <video> element (iOS Safari needs muted + playsinline)
+  useEffect(() => {
+    if (phase !== 'live') return;
+    const v = videoRef.current;
+    const stream = streamRef.current;
+    if (!v || !stream) return;
+    v.muted = true;
+    v.setAttribute('muted', '');
+    v.setAttribute('playsinline', '');
+    v.setAttribute('webkit-playsinline', '');
+    v.srcObject = stream;
+    const tryPlay = () => v.play().then(() => setNeedsTap(false)).catch(() => setNeedsTap(true));
+    if (v.readyState >= 1) tryPlay(); else v.onloadedmetadata = tryPlay;
+    return () => { v.onloadedmetadata = null; };
+  }, [phase]);
 
   const acceptImage = (source, w, h) => {
     const texture = drawScaled(source, w, h, TEXTURE_SIDE);
@@ -80,7 +102,7 @@ export default function Capture() {
 
   const shoot = () => {
     const v = videoRef.current;
-    if (!v || !v.videoWidth) return;
+    if (!v || !v.videoWidth) { toast('The camera is still starting. Try again in a moment.', 'bad'); return; }
     acceptImage(v, v.videoWidth, v.videoHeight);
     stopCamera();
   };
@@ -192,6 +214,12 @@ export default function Capture() {
               <>
                 <video ref={videoRef} playsInline muted autoPlay />
                 <div className="reticle" />
+                {needsTap && (
+                  <button className="btn" style={{ position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%, -50%)' }}
+                    onClick={() => videoRef.current?.play().then(() => setNeedsTap(false)).catch((e) => setCamError('Could not show the camera: ' + e.message))}>
+                    <Icon name="camera" /> Tap to show camera
+                  </button>
+                )}
                 <div className="camera-hint">Keep the subject inside the frame, about an arm’s length away</div>
               </>
             ) : (

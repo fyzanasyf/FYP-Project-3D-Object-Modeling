@@ -7,6 +7,8 @@ import { useToast } from '../components/Toast.jsx';
 import { useAuth } from '../lib/auth.jsx';
 import { validateScanFile, uploadAndRegister } from '../lib/scanCreate.js';
 import { bytes } from '../lib/format.js';
+import { generateDemoRoom } from '../lib/processing/synthetic.js';
+import { writePLY } from '../lib/ply.js';
 
 const DEFAULT_META = { units: 'm', upAxis: 'y', device: '', capturedAt: '' };
 
@@ -25,12 +27,15 @@ export default function Upload() {
   const [progress, setProgress] = useState(null);
   const [error, setError] = useState('');
   const [over, setOver] = useState(false);
+  const [demoBusy, setDemoBusy] = useState(false);
 
   const runValidation = async (f, m) => {
     if (!f) return;
     setChecking(true);
     try {
       setValidation(await validateScanFile(f.buffer, { name: f.name, metadata: { ...m, capturedAt: m.capturedAt || undefined } }));
+    } catch (e) {
+      setError('Could not check this file: ' + (e.message || e));
     } finally { setChecking(false); }
   };
 
@@ -63,16 +68,24 @@ export default function Upload() {
   };
 
   const useDemo = async () => {
-    const { generateDemoRoom } = await import('../lib/processing/synthetic.js');
-    const { writePLY } = await import('../lib/ply.js');
-    const room = generateDemoRoom({ points: 180000, seed: Math.floor(Math.random() * 1000) });
-    const buffer = writePLY({ ...room, comments: ['voxa synthetic demo room', 'units m'] });
-    const m = { units: 'm', upAxis: 'y', device: 'Voxa synthetic generator', capturedAt: new Date().toISOString() };
-    setMeta(m);
-    setForm({ title: 'Demo room', description: 'Synthetic room with a table, chairs, a cabinet and a plant pot.', source: 'demo' });
-    const f = { name: 'demo-room.ply', size: buffer.byteLength, buffer };
-    setFile(f);
-    runValidation(f, m);
+    setError('');
+    setDemoBusy(true);
+    try {
+      // let the button show its busy state before the CPU work starts
+      await new Promise((r) => setTimeout(r, 30));
+      const room = generateDemoRoom({ points: 180000, seed: Math.floor(Math.random() * 1000) });
+      const buffer = writePLY({ ...room, comments: ['voxa synthetic demo room', 'units m'] });
+      const m = { units: 'm', upAxis: 'y', device: 'Voxa synthetic generator', capturedAt: new Date().toISOString() };
+      setMeta(m);
+      setForm({ title: 'Demo room', description: 'Synthetic room with a table, chairs, a cabinet and a plant pot.', source: 'demo' });
+      const f = { name: 'demo-room.ply', size: buffer.byteLength, buffer };
+      setFile(f);
+      await runValidation(f, m);
+    } catch (e) {
+      setError('Could not create the demo room: ' + (e.message || e));
+    } finally {
+      setDemoBusy(false);
+    }
   };
 
   useEffect(() => { if (params.get('demo')) useDemo(); /* eslint-disable-next-line */ }, []);
@@ -128,7 +141,7 @@ export default function Upload() {
           </div>
           <div className="row wrap">
             <button className="btn secondary small" type="button" onClick={() => metaRef.current?.click()}><Icon name="file" /> Add metadata.json</button>
-            <button className="btn ghost small" type="button" onClick={useDemo}><Icon name="cube" /> Use the demo room</button>
+            <button className="btn ghost small" type="button" onClick={useDemo} disabled={demoBusy}>{demoBusy ? <><span className="spinner" /> Creating demo room</> : <><Icon name="cube" /> Use the demo room</>}</button>
             <input ref={metaRef} type="file" accept=".json,application/json" hidden onChange={(e) => pickMeta(e.target.files[0])} />
           </div>
 
