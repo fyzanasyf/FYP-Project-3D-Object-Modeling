@@ -6,6 +6,7 @@ import {
   carveHull, makeGrid, cutBelowBase,
 } from '../src/lib/orbit/geometry.js';
 import { writePLY, parsePLY } from '../src/lib/ply.js';
+import { runPipeline } from '../src/lib/processing/pipeline.js';
 
 let failed = 0;
 const assert = (cond, msg) => { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if (!cond) failed++; };
@@ -186,7 +187,7 @@ let ideal;
 {
   const t0 = Date.now();
   const stages = new Set();
-  const res = reconstructObject({ views }, { fovDeg: FOV, distance: DIST, poseSource: 'even', resolution: 96, depthCarve: true }, (k) => stages.add(k));
+  const res = await reconstructObject({ views }, { fovDeg: FOV, distance: DIST, poseSource: 'even', resolution: 96, depthCarve: true }, (k) => stages.add(k));
   const ms = Date.now() - t0;
   console.log(`Even-spacing reconstruction in ${ms} ms:`, JSON.stringify({ solved: res.info.solved, refinement: res.info.refinement, ignored: res.info.ignoredViews, depth: res.info.depthCarve, grid: res.info.grid }));
   assert(res.info.solved.direction === 'anticlockwise', `walking direction solved (${res.info.solved.direction})`);
@@ -212,12 +213,15 @@ let ideal;
   const ply = writePLY({ positions: res.positions, colors: res.colors, faces: res.indices, comments: ['voxa 360 test'] });
   const back = parsePLY(ply);
   assert(back.count === res.positions.length / 3 && back.faces.length === res.indices.length, 'PLY with faces round trip');
+  // the saved capture goes through the normal processing pipeline: its points must survive
+  const proc = runPipeline(writePLY({ positions: res.positions, colors: res.colors, labels: new Uint8Array(res.positions.length / 3).fill(1), faces: res.indices, comments: ['voxa_classes unlabelled|cup'] }), { units: 'm', upAxis: 'y' }, { existingDetections: [] });
+  assert(proc.positions.length / 3 > 0.9 * (res.positions.length / 3), `processing keeps the 360° model's points (${proc.positions.length / 3} of ${res.positions.length / 3})`);
   globalThis.__evenCavity = inCavity(res.occupancy);
 }
 
 // ---------- 3. silhouettes only vs depth carving (concavity)
 {
-  const res = reconstructObject({ views }, { fovDeg: FOV, distance: DIST, poseSource: 'even', resolution: 96, depthCarve: false });
+  const res = await reconstructObject({ views }, { fovDeg: FOV, distance: DIST, poseSource: 'even', resolution: 96, depthCarve: false });
   const hullCavity = inCavity(res.occupancy);
   console.log(`Cup opening empty: silhouettes only ${(hullCavity * 100).toFixed(0)}%, with depth carving ${(globalThis.__evenCavity * 100).toFixed(0)}%`);
   assert(globalThis.__evenCavity > hullCavity + 0.3, 'depth carving opens the visible part of the cup that silhouettes cannot see');
@@ -227,7 +231,7 @@ let ideal;
 {
   const sensorViews = views.map((v, i) => ({ ...v, pose: { yaw: truePoses[i].yaw + gauss() * 2, pitch: truePoses[i].pitch + gauss() * 1.5, roll: truePoses[i].roll } }));
   const t0 = Date.now();
-  const res = reconstructObject({ views: sensorViews }, { fovDeg: FOV, distance: DIST, poseSource: 'sensor', resolution: 96, depthCarve: true });
+  const res = await reconstructObject({ views: sensorViews }, { fovDeg: FOV, distance: DIST, poseSource: 'sensor', resolution: 96, depthCarve: true });
   const q = bestCompare(res.occupancy);
   console.log(`Sensor-pose reconstruction in ${Date.now() - t0} ms, refinement ${JSON.stringify(res.info.refinement)}`);
   assert(res.info.poseSource === 'gyroscope', 'uses gyroscope poses');
@@ -237,19 +241,73 @@ let ideal;
 // ---------- 5. one broken mask is ignored
 {
   const broken = views.map((v, i) => (i === 5 ? { ...v, mask: v.mask.map((m, p) => (p % W < W / 2 ? 0 : m)) } : v));
-  const res = reconstructObject({ views: broken }, { fovDeg: FOV, distance: DIST, poseSource: 'even', resolution: 80, depthCarve: false });
+  const res = await reconstructObject({ views: broken }, { fovDeg: FOV, distance: DIST, poseSource: 'even', resolution: 80, depthCarve: false });
   const q = bestCompare(res.occupancy);
   assert(res.info.ignoredViews.includes(5), `the broken view is detected and ignored (ignored ${JSON.stringify(res.info.ignoredViews)})`);
   assert(q.iou >= 0.8 * ideal.iou && q.recall >= 0.9, `half-missing mask in one view is tolerated (${fmt(q)})`);
 }
 
-// ---------- 6. failure modes
+// ---------- 6. hand-held capture of a thin object (regression: real phone captures of a bicycle)
+// The object drifts off-centre in the frame (σ 8 % of the image), the walking distance varies (σ 12 %),
+// the camera looks steeply down, and the object is made of thin tubes and wheels.
+{
+  const P = [], C = [];
+  const add = (x, y, z, c) => { P.push(x, y, z); C.push(...c); };
+  for (let i = 0; i < 120000; i++) { // two wheels: tori of radius 0.33 m
+    const w = i % 2 ? -0.38 : 0.38, a = rnd() * 2 * Math.PI, b = rnd() * 2 * Math.PI;
+    add(w + (0.33 + 0.025 * Math.cos(b)) * Math.cos(a), (0.33 + 0.025 * Math.cos(b)) * Math.sin(a) - 0.12, 0.025 * Math.sin(b), [30, 30, 30]);
+  }
+  const tube = (p, q) => { for (let i = 0; i < 25000; i++) { const t = rnd(), a = rnd() * 2 * Math.PI; add(p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t + 0.025 * Math.cos(a), 0.025 * Math.sin(a), [200, 30, 40]); } };
+  tube([-0.38, -0.12], [0, -0.12]); tube([0, -0.12], [0.3, 0.3]); tube([-0.38, -0.12], [-0.1, 0.3]); tube([-0.1, 0.3], [0.3, 0.3]); tube([0.38, -0.12], [0.3, 0.45]);
+  const BW = 192, BH = 256, BD = 1.8;
+  const bikeViews = [];
+  for (let i = 0; i < N; i++) {
+    const pose = { yaw: -(i * 360) / N + gauss() * 4, pitch: -45 + gauss() * 4, roll: gauss() * 2, scale: 1 + gauss() * 0.12, du: gauss() * 0.08 * BH, dv: gauss() * 0.08 * BH };
+    const cam = makeCamera(pose, { width: BW, height: BH, fovDeg: FOV, distance: BD });
+    const zb = new Float32Array(BW * BH).fill(Infinity), rgba = new Uint8ClampedArray(BW * BH * 4).fill(70);
+    for (let k = 0; k < P.length / 3; k++) {
+      const x = P[k * 3] - cam.C[0], y = P[k * 3 + 1] - cam.C[1], z = P[k * 3 + 2] - cam.C[2], R = cam.R;
+      const zc = R[6] * x + R[7] * y + R[8] * z;
+      const u = Math.round((cam.f * (R[0] * x + R[1] * y + R[2] * z)) / zc + cam.cx), v = Math.round((cam.f * (R[3] * x + R[4] * y + R[5] * z)) / zc + cam.cy);
+      for (let dv = -2; dv <= 2; dv++) for (let du = -2; du <= 2; du++) {
+        const uu = u + du, vv = v + dv;
+        if (uu < 0 || vv < 0 || uu >= BW || vv >= BH || zc >= zb[vv * BW + uu]) continue;
+        zb[vv * BW + uu] = zc; rgba.set([C[k * 3], C[k * 3 + 1], C[k * 3 + 2]], (vv * BW + uu) * 4);
+      }
+    }
+    const mask = new Uint8Array(BW * BH);
+    for (let q = 0; q < BW * BH; q++) { mask[q] = Number.isFinite(zb[q]) ? 1 : 0; rgba[q * 4 + 3] = 255; }
+    bikeViews.push({ width: BW, height: BH, rgba, mask, pose: { yaw: pose.yaw + gauss() * 3, pitch: pose.pitch + gauss() * 2, roll: pose.roll } });
+  }
+  for (const src of ['sensor', 'even']) {
+    let res = null, msg = '';
+    try { res = await reconstructObject({ views: bikeViews }, { fovDeg: FOV, distance: BD, poseSource: src, resolution: 96, depthCarve: false }); } catch (e) { msg = e.message; }
+    assert(res && res.positions.length / 3 > 1000, `hand-held bicycle (${src} poses) gives a model${msg ? ': ' + msg : ` (${res.positions.length / 3} vertices)`}`);
+    if (!res) continue;
+    const sz = res.info.size;
+    assert(res.info.refinement.after > 0.5, `hand-held bicycle (${src}): views line up (agreement ${res.info.refinement.before} → ${res.info.refinement.after})`);
+    assert(Math.abs(Math.max(sz.x, sz.z) - 1.47) < 0.3 && Math.abs(sz.y - 0.93) < 0.25, `hand-held bicycle (${src}): ${(Math.max(sz.x, sz.z)).toFixed(2)} × ${sz.y.toFixed(2)} m ≈ 1.47 × 0.93 m`);
+  }
+}
+
+// ---------- 7. depth is only requested once a hull exists
+{
+  const order = [];
+  const res = await reconstructObject({ views: views.map((v) => ({ ...v, depth: undefined })) }, {
+    fovDeg: FOV, distance: DIST, poseSource: 'even', resolution: 64, depthCarve: true,
+    loadDepth: async (vs) => { order.push('depth'); vs.forEach((v, i) => { v.depth = views[i].depth; }); },
+  }, (k, p) => { if (p >= 1 && !order.includes(k)) order.push(k); });
+  assert(order.indexOf('depth') > order.indexOf('carve') && order.indexOf('carve') >= 0, `depth maps are loaded after the hull (${order.join(' → ')})`);
+  assert(res.info.depthCarve && res.info.depthCarve.used > 0, 'lazily loaded depth maps are used');
+}
+
+// ---------- 8. failure modes
 {
   let msg = '';
-  try { reconstructObject({ views: views.slice(0, 4) }, { fovDeg: FOV, distance: DIST, poseSource: 'even' }); } catch (e) { msg = e.message; }
+  try { await reconstructObject({ views: views.slice(0, 4) }, { fovDeg: FOV, distance: DIST, poseSource: 'even' }); } catch (e) { msg = e.message; }
   assert(/At least 6 views/.test(msg), 'too few views gives a clear error');
   msg = '';
-  try { reconstructObject({ views: views.map((v) => ({ ...v, mask: new Uint8Array(W * H) })) }, { fovDeg: FOV, distance: DIST, poseSource: 'even' }); } catch (e) { msg = e.message; }
+  try { await reconstructObject({ views: views.map((v) => ({ ...v, mask: new Uint8Array(W * H) })) }, { fovDeg: FOV, distance: DIST, poseSource: 'even' }); } catch (e) { msg = e.message; }
   assert(/No object was found/.test(msg), 'empty masks give a clear error');
 }
 

@@ -1,8 +1,8 @@
 // 360° object capture pipeline (Web Worker):
 //   1. Background removal    – ISNet or U²-Net-p cut the object out of every view (silhouettes)
-//   2. Monocular depth       – Depth Anything V2 Small on every view (concavities)
+//   2. Reconstruction        – pose solve/refinement, visual hull, then (only if that worked) monocular
+//                              depth (Depth Anything V2 Small) on every view for depth carving, surface, colour
 //   3. Object recognition    – DETR (COCO) on three views names the object
-//   4. Reconstruction        – pose solve/refinement, visual hull, depth carving, surface, colour
 //                              (pure JS in lib/orbit/geometry.js, unit-tested in scripts/test-orbit.mjs)
 import { RawImage } from '@huggingface/transformers';
 import { loadModel } from '../lib/ai/models.js';
@@ -45,8 +45,9 @@ self.onmessage = async (e) => {
     if (empty > views.length / 3) throw new Error(`No clear object was found in ${empty} of ${views.length} views. Use a plain background, good light, and keep the object in the centre.`);
     stage('matte', 1, `${matte.model.split('/')[1]} on ${matte.device}`);
 
-    // 2. Depth
-    if (options.depthCarve) {
+    // 2. Reconstruction. Depth maps are loaded lazily, only once the outlines have produced a shape, so a
+    //    capture whose views do not agree fails in seconds instead of after the slow depth step.
+    const loadDepth = async (vs) => {
       stage('depth', 0, 'Loading depth model');
       const depthM = await loadModel('depth', device, post);
       models.depth = depthM.model;
@@ -62,31 +63,30 @@ self.onmessage = async (e) => {
           return depthM.pipe(img);
         }
       };
-      for (let i = 0; i < views.length; i++) {
-        stage('depth', i / views.length, `Depth for view ${i + 1} of ${views.length}`);
+      for (let i = 0; i < vs.length; i++) {
+        stage('depth', i / vs.length, `Depth for view ${i + 1} of ${vs.length}`);
         const out = await estimate(images[i]);
         const pd = out.predicted_depth;
         const [dh, dw] = pd.dims.slice(-2);
         const src = pd.data instanceof Float32Array ? pd.data : Float32Array.from(pd.data);
-        if (dw === W && dh === H) views[i].depth = src;
+        if (dw === W && dh === H) vs[i].depth = src;
         else {
           const d = new Float32Array(W * H);
           for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) d[y * W + x] = src[Math.floor((y * dh) / H) * dw + Math.floor((x * dw) / W)];
-          views[i].depth = d;
+          vs[i].depth = d;
         }
       }
       if (proc) proc.size = defaultSize;
       stage('depth', 1, `${depthM.model.split('/')[1]} on ${depthM.device}`);
-    } else stage('depth', 1, 'Off', 'skipped');
-
-    // 3. Reconstruction
-    const result = reconstructObject({ views }, {
+    };
+    if (!options.depthCarve) stage('depth', 1, 'Off', 'skipped');
+    const result = await reconstructObject({ views }, {
       fovDeg: options.fovDeg, distance: options.distance, poseSource: options.poseSource,
       arcs: options.arcs, resolution: options.resolution, depthCarve: !!options.depthCarve,
-      flatBase: options.flatBase !== false,
+      flatBase: options.flatBase !== false, loadDepth: options.depthCarve ? loadDepth : null,
     }, (key, progress, message) => stage(key, progress, message));
 
-    // 4. Recognition: DETR boxes that overlap the silhouette vote for a label
+    // 3. Recognition: DETR boxes that overlap the silhouette vote for a label
     let detection = null;
     if (options.recognise) {
       stage('recognise', 0, 'Loading detection model');

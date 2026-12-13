@@ -236,7 +236,8 @@ export default function PhotoCapture() {
             {phase === 'live'
               ? <button className="shutter" aria-label="Take photo" onClick={shoot}><span /></button>
               : <button className="btn" onClick={startCamera}><Icon name="camera" /> Open camera</button>}
-            <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => pickPhoto(e.target.files[0])} />
+            {/* no `capture` attribute: iOS then offers Photo Library, Take Photo or Choose File */}
+            <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { pickPhoto(e.target.files[0]); e.target.value = ''; }} />
           </div>
         </div>
       )}

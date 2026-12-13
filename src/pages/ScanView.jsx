@@ -224,7 +224,8 @@ export default function ScanView() {
       <div className="viewer-layout">
         <div className="viewer-stage stage-dark">
           <div ref={stageEl} className="viewer-canvas" />
-          {loadState && <div className="viewer-loading"><div className="stack" style={{ alignItems: 'center' }}>{!loadState.startsWith('Could') && <span className="spinner" />}<span>{loadState}</span></div></div>}
+          {loadState && <div className="viewer-loading"><div className="stack" style={{ alignItems: 'center' }}>{!loadState.startsWith('Could') && <span className="spinner" />}<span>{loadState}</span>
+            {loadState.startsWith('Could') && <Link to={`/scans/${id}/process`} className="btn small"><Icon name="refresh" /> Process again</Link>}</div></div>}
           <div className="viewer-toolbar">
             <Segmented dark label="Render mode" value={mode} onChange={setMode} options={modeOptions} />
           </div>

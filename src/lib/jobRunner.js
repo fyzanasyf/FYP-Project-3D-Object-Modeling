@@ -87,6 +87,10 @@ export async function runProcessing({ scan, files, user, options = {}, onUpdate 
       }, [buffer]);
     });
 
+    if (!result.positions || result.positions.length < 30) {
+      throw new Error('Processing removed every point of this scan. Try again with outlier removal switched off, or capture the object again.');
+    }
+
     // 9. Export GLB
     set('export', 0.1, 'Exporting point cloud');
     const pts = pointsObject(result.positions, result.colors);

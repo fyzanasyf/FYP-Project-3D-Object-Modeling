@@ -102,6 +102,7 @@ export function cleanMask(alpha, W, H, threshold = 128) {
   const lab = new Int32Array(W * H);
   const q = new Int32Array(W * H);
   let best = 0, bestScore = 0, n = 0;
+  const sizes = new Map();
   for (let s = 0; s < W * H; s++) {
     if (!m[s] || lab[s]) continue;
     n++;
@@ -116,11 +117,17 @@ export function cleanMask(alpha, W, H, threshold = 128) {
       if (y > 0 && m[p - W] && !lab[p - W]) { lab[p - W] = n; q[tail++] = p - W; }
       if (y < H - 1 && m[p + W] && !lab[p + W]) { lab[p + W] = n; q[tail++] = p + W; }
     }
+    sizes.set(n, size);
     const dx = sx / size / W - 0.5, dy = sy / size / H - 0.5;
     const score = size * (1.2 - Math.min(1, Math.hypot(dx, dy) * 2));
     if (score > bestScore) { bestScore = score; best = n; }
   }
-  for (let i = 0; i < W * H; i++) m[i] = lab[i] === best ? 1 : 0;
+  // Keep the main blob plus any other large piece (a bicycle wheel the model separated from the frame);
+  // small specks are background noise.
+  const keep = new Uint8Array(n + 1);
+  keep[best] = 1;
+  for (const [id, size] of sizes) if (size >= sizes.get(best) * 0.2) keep[id] = 1;
+  for (let i = 0; i < W * H; i++) m[i] = keep[lab[i]];
   return m;
 }
 
@@ -175,7 +182,13 @@ export function makeGrid(min, max, longCells) {
   return { min: [...min], voxel, nx, ny, nz, n: nx * ny * nz };
 }
 
-/** For one camera, marks voxels that project onto the silhouette (or outside the image = unknown). */
+/** Smallest number of cameras that must see a voxel inside their frame before it can be solid. */
+export const minSeenFor = (n) => Math.max(3, Math.ceil(n * 0.4));
+
+/**
+ * For one camera, classifies every voxel: 1 = projects onto the silhouette, 0 = projects onto the
+ * background, 2 = not seen (outside the frame or behind the camera).
+ */
 export function insideBits(cam, mask, grid, out = new Uint8Array(grid.n)) {
   const { R, C, f, cx, cy, W, H } = cam;
   const { min, voxel, nx, ny, nz } = grid;
@@ -188,20 +201,24 @@ export function insideBits(cam, mask, grid, out = new Uint8Array(grid.n)) {
       for (let ii = 0; ii < nx; ii++, i++) {
         const x = min[0] + (ii + 0.5) * voxel - C[0];
         const zc = R[6] * x + az;
-        if (zc <= 1e-6) { out[i] = 1; continue; }
+        if (zc <= 1e-6) { out[i] = 2; continue; }
         const u = Math.round((f * (R[0] * x + ax)) / zc + cx), v = Math.round((f * (R[3] * x + ay)) / zc + cy);
-        out[i] = u < 0 || v < 0 || u >= W || v >= H ? 1 : mask[v * W + u];
+        out[i] = u < 0 || v < 0 || u >= W || v >= H ? 2 : mask[v * W + u];
       }
     }
   }
   return out;
 }
 
-/** Shape-from-silhouette: a voxel survives if at most `tol` cameras see it outside their silhouette. */
+/**
+ * Shape-from-silhouette: a voxel survives if at most `tol` cameras see it outside their silhouette and
+ * enough cameras actually see it (a voxel outside most frames cannot be confirmed, so it is not solid).
+ */
 export function carveHull(cams, masks, grid, tol, active = null) {
   const { min, voxel, nx, ny, nz } = grid;
   const occ = new Uint8Array(grid.n);
   const list = cams.map((c, i) => i).filter((i) => !active || active[i]);
+  const minSeen = minSeenFor(list.length);
   let i = 0;
   for (let k = 0; k < nz; k++) {
     const pz = min[2] + (k + 0.5) * voxel;
@@ -209,7 +226,7 @@ export function carveHull(cams, masks, grid, tol, active = null) {
       const py = min[1] + (j + 0.5) * voxel;
       for (let ii = 0; ii < nx; ii++, i++) {
         const px = min[0] + (ii + 0.5) * voxel;
-        let miss = 0;
+        let miss = 0, seen = 0;
         for (let t = 0; t < list.length; t++) {
           const cam = cams[list[t]];
           const { R, C } = cam;
@@ -219,9 +236,10 @@ export function carveHull(cams, masks, grid, tol, active = null) {
           const u = Math.round((cam.f * (R[0] * x + R[1] * y + R[2] * z)) / zc + cam.cx);
           const v = Math.round((cam.f * (R[3] * x + R[4] * y + R[5] * z)) / zc + cam.cy);
           if (u < 0 || v < 0 || u >= cam.W || v >= cam.H) continue;
+          seen++;
           if (!masks[list[t]][v * cam.W + u] && ++miss > tol) break;
         }
-        occ[i] = miss <= tol ? 1 : 0;
+        occ[i] = miss <= tol && seen >= minSeen ? 1 : 0;
       }
     }
   }
@@ -433,10 +451,12 @@ function hullAgreement(cams, lows, grid, occ, active) {
  * @param {number[]} [o.pitches]       candidate camera pitches for evenly spaced views
  * @param {number} [o.resolution=128]  voxels along the longest side of the object
  * @param {boolean} [o.depthCarve=true]
+ * @param {(views:object[]) => Promise<void>} [o.loadDepth]  fills views[i].depth on demand (called only
+ *                                     once the hull exists, so a failed capture skips the slow depth step)
  * @param {boolean} [o.refinePoses=true]
  * @param {(stage:string, progress:number, message?:string)=>void} [stage]
  */
-export function reconstructObject({ views }, o, stage = () => {}) {
+export async function reconstructObject({ views }, o, stage = () => {}) {
   const N = views.length;
   if (N < 6) throw new Error('At least 6 views are needed for a 360° model.');
   const W = views[0].width, H = views[0].height;
@@ -467,29 +487,108 @@ export function reconstructObject({ views }, o, stage = () => {}) {
   const R0 = Math.min(camBase.distance * 0.85, camBase.distance * Math.sin(Math.atan(maxTan)) * 1.25);
   let box = { min: [-R0, -R0, -R0], max: [R0, R0, R0] };
 
+  // ---- Re-aim every view at its object. A hand-held camera rarely keeps the object exactly in the
+  // centre, so the principal point is shifted to the centre of the cut-out: the object's centre then
+  // projects to the same spot in every view, which is what the orbit model assumes.
+  const aim = views.map((v) => {
+    let x0 = W, y0 = H, x1 = -1, y1 = -1;
+    for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) if (v.mask[y * W + x]) {
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+    if (x1 < 0) return { du: 0, dv: 0 };
+    // Only the part beyond a dead zone: a lopsided object (a mug's handle) shifts its box centre a little
+    // as it turns, which is not the same as the camera aiming elsewhere.
+    const dz = longSide * 0.05;
+    const soft = (d) => Math.sign(d) * Math.max(0, Math.abs(d) - dz);
+    return { du: soft((x0 + x1) / 2 - (W - 1) / 2), dv: soft((y0 + y1) / 2 - (H - 1) / 2) };
+  });
+  // Coarse-to-fine silhouettes: thickened outlines overlap even when the first pose guess is poor or the
+  // object is thin (chair legs, bicycle tubes), which gives the pose search something to climb.
+  const lowLong = Math.round(longSide * lowS);
+  const lowW = Math.max(1, Math.round(W * lowS)), lowH = Math.max(1, Math.round(H * lowS));
+  const LEVELS = [Math.round(lowLong * 0.05), Math.round(lowLong * 0.022), 0];
+  const lowsAt = LEVELS.map((r) => (r ? lows.map((m) => morph(m, lowW, lowH, r)) : lows));
+  const tolAt = [Math.max(tol, Math.floor(N / 5)), Math.max(tol, Math.floor(N / 8)), tol];
+
+  /** Mean silhouette agreement of a pose set at one level (used to compare hypotheses). */
+  const agreementOf = (ps, level, cells = 32) => {
+    const grid = makeGrid(box.min, box.max, cells);
+    const cams = ps.map((p) => makeCamera(p, camBase, lowS));
+    const occ = carveHull(cams, lowsAt[level], grid, tolAt[level]);
+    keepLargestComponent(occ, grid);
+    return hullAgreement(cams, lowsAt[level], grid, occ).mean;
+  };
+  /**
+   * Picks the best hypothesis. Sharp silhouettes discriminate best (a mirrored world looks almost as
+   * consistent once outlines are thickened), and re-aiming each view at its cut-out also hides the cue
+   * that tells the walking direction apart, so the family (direction, height, sensor reading) is chosen
+   * from un-aimed scores whenever they carry a signal; re-aimed and thickened variants only decide for
+   * off-centre or thin objects whose sharp, un-aimed hulls are empty. `prefer` (index) wins unless
+   * another family is clearly better.
+   */
+  const pickBest = (base, prefer = -1) => {
+    const choose = (scored) => {
+      let best = scored.reduce((a, b) => (b.score > a.score + 1e-6 ? b : a));
+      if (prefer >= 0 && scored[prefer].score >= best.score - 0.05) best = scored[prefer];
+      return best;
+    };
+    for (const level of [2, 1, 0]) {
+      for (const variant of ['centred', 'aimed']) {
+        const scored = base.map((h) => {
+          const ps = variant === 'aimed' ? aimed(h.poses) : centred(h.poses);
+          return { ...h, poses: ps, variant, score: agreementOf(ps, level) };
+        });
+        const best = choose(scored);
+        if (best.score < 0.25 && level > 0) continue;
+        if (variant === 'centred') {
+          // keep the family, but let re-aiming in if it fits it better
+          const ps = aimed(best.poses);
+          const sa = agreementOf(ps, level);
+          return sa > best.score ? { ...best, poses: ps, variant: 'aimed', score: sa, level } : { ...best, level };
+        }
+        return { ...best, level };
+      }
+    }
+    return null;
+  };
+  const aimed = (ps) => ps.map((p, i) => ({ ...p, du: aim[i].du, dv: aim[i].dv }));
+  const centred = (ps) => ps.map((p) => ({ ...p, du: 0, dv: 0 }));
+
   // ---- Pose hypotheses
   stage('poses', 0.02, 'Solving camera positions');
-  const basePose = (i, arc, dir, pitch) => ({ yaw: dir * (i * arc) / N, pitch, roll: 0, scale: 1, du: 0, dv: 0 });
-  let poses;
+  let poses, start;
   if (o.poseSource === 'sensor' && views.every((v) => v.pose)) {
-    poses = views.map((v) => ({ yaw: v.pose.yaw, pitch: v.pose.pitch, roll: v.pose.roll || 0, scale: 1, du: 0, dv: 0 }));
-    info.poseSource = 'gyroscope';
+    // Gyroscope poses, cross-checked against the silhouettes: the mirrored readings guard against a
+    // browser reporting angles in another convention, and evenly spaced poses against a bad sensor.
+    const sensor = views.map((v) => ({ yaw: v.pose.yaw, pitch: v.pose.pitch, roll: v.pose.roll || 0, scale: 1, du: 0, dv: 0 }));
+    const mp = sensor.reduce((a, p) => a + p.pitch, 0) / N;
+    const order = sensor.map((p, i) => i).sort((a, b) => sensor[a].yaw - sensor[b].yaw);
+    const base = [
+      { name: 'gyroscope', poses: sensor },
+      { name: 'gyroscope (mirrored yaw)', poses: sensor.map((p) => ({ ...p, yaw: -p.yaw, roll: -p.roll })) },
+      { name: 'gyroscope (flipped pitch)', poses: sensor.map((p) => ({ ...p, pitch: -p.pitch })) },
+    ];
+    for (const dir of [1, -1]) {
+      const even = new Array(N);
+      order.forEach((idx, k) => { even[idx] = { yaw: (dir * k * 360) / N, pitch: mp, roll: 0, scale: 1, du: 0, dv: 0 }; });
+      base.push({ name: 'evenly spaced', poses: even });
+    }
+    const best = pickBest(base, 0);
+    start = best;
+    stage('poses', 0.2);
+    poses = best.poses;
+    info.poseSource = best.name === 'gyroscope' ? 'gyroscope' : 'gyroscope-checked';
+    info.poseCheck = { chosen: best.name, agreement: +best.score.toFixed(3), level: best.level, variant: best.variant };
   } else {
     const arcs = o.arcs || [360];
-    const pitches = o.pitches || [-5, -18, -30, -42];
-    const grid = makeGrid(box.min, box.max, 32);
-    let best = null;
-    const total = arcs.length * pitches.length * 2;
-    let done = 0;
+    const pitches = o.pitches || [-5, -18, -30, -45, -60];
+    const hyps = [];
     for (const arc of arcs) for (const dir of [1, -1]) for (const pitch of pitches) {
-      const ps = views.map((_, i) => basePose(i, arc, dir, pitch));
-      const cams = ps.map((p) => makeCamera(p, camBase, lowS));
-      const occ = carveHull(cams, lows, grid, tol);
-      keepLargestComponent(occ, grid);
-      const score = hullAgreement(cams, lows, grid, occ).mean;
-      if (!best || score > best.score) best = { score, arc, dir, pitch, poses: ps };
-      stage('poses', 0.05 + (0.3 * ++done) / total);
+      hyps.push({ arc, dir, pitch, poses: views.map((_, i) => ({ yaw: dir * (i * arc) / N, pitch, roll: 0, scale: 1, du: 0, dv: 0 })) });
     }
+    const best = pickBest(hyps);
+    start = best;
+    stage('poses', 0.2);
     poses = best.poses;
     info.poseSource = 'solved';
     info.solved = { arc: best.arc, direction: best.dir > 0 ? 'clockwise' : 'anticlockwise', pitch: best.pitch, agreement: +best.score.toFixed(3) };
@@ -497,91 +596,110 @@ export function reconstructObject({ views }, o, stage = () => {}) {
   const initial = poses.map((p) => ({ ...p }));
 
   // ---- Tighten the box around the coarse hull
-  const tighten = (ps, cells) => {
+  const tighten = (ps, cells, level) => {
     const grid = makeGrid(box.min, box.max, cells);
     const cams = ps.map((p) => makeCamera(p, camBase, lowS));
-    const occ = carveHull(cams, lowsDil, grid, tol);
+    const occ = carveHull(cams, level == null ? lowsDil : lowsAt[level], grid, level == null ? tol : tolAt[level]);
     keepLargestComponent(occ, grid);
     const b = occupiedBounds(occ, grid);
-    if (!b) throw new Error('The views do not agree on any shape. Keep the object in the centre and move evenly around it.');
+    if (!b) throw new Error('The views do not agree on any shape. Keep the whole object in every photo and walk all the way around it.');
     const pad = grid.voxel * 3;
     box = {
       min: b.min.map((v, a) => Math.max(box.min[a], v - pad)),
       max: b.max.map((v, a) => Math.min(box.max[a], v + pad)),
     };
   };
-  tighten(poses, 40);
+  tighten(poses, 40, 0);
 
-  // ---- Pose refinement (leave-one-out silhouette consistency)
+  // ---- Pose refinement (leave-one-out silhouette consistency), coarse to fine
   let active = new Uint8Array(N).fill(1);
   if (o.refinePoses !== false) {
     const grid = makeGrid(box.min, box.max, 48);
     const camsOf = (ps) => ps.map((p) => makeCamera(p, camBase, lowS));
     let cams = camsOf(poses);
-    let bits, counts;
+    // counts[v]: cameras that do not see v on the background; seen[v]: cameras that see v in frame
+    let bits, counts, seen, level = 0;
     const rebuild = () => {
       cams = camsOf(poses);
-      bits = cams.map((c, i) => insideBits(c, lows[i], grid));
-      counts = new Uint8Array(grid.n);
-      for (const b of bits) for (let v = 0; v < grid.n; v++) counts[v] += b[v];
+      bits = cams.map((c, i) => insideBits(c, lowsAt[level][i], grid));
+      counts = new Uint8Array(grid.n); seen = new Uint8Array(grid.n);
+      for (const b of bits) for (let v = 0; v < grid.n; v++) { counts[v] += b[v] ? 1 : 0; seen[v] += b[v] === 2 ? 0 : 1; }
+    };
+    const minAll = minSeenFor(N), minWO = minSeenFor(N - 1);
+    const leaveOut = (i, t, out) => {
+      const b = bits[i];
+      for (let v = 0; v < grid.n; v++) {
+        out[v] = counts[v] - (b[v] ? 1 : 0) >= N - 1 - t && seen[v] - (b[v] === 2 ? 0 : 1) >= minWO ? 1 : 0;
+      }
+      return out;
     };
     rebuild();
     const tmpLow = new Uint8Array(cams[0].W * cams[0].H);
     const occWO = new Uint8Array(grid.n);
-    const before = hullAgreement(cams, lows, grid, counts.map((c) => (c >= N - tol ? 1 : 0))).mean;
-    const steps = { yaw: 3, pitch: 2, roll: 1.5, du: longSide * 0.012, dv: longSide * 0.012, scale: 0.03 };
-    const limits = { yaw: 15, pitch: 10, roll: 8, du: longSide * 0.1, dv: longSide * 0.1, scale: 0.2 };
-    const keys = Object.keys(steps);
-    const ROUNDS = 3;
-    for (let round = 0; round < ROUNDS; round++) {
+    const hullOf = (t) => counts.map((c, v) => (c >= N - t && seen[v] >= minAll ? 1 : 0));
+    const before = hullAgreement(cams, lows, grid, hullOf(tol)).mean;
+    const keys = ['yaw', 'pitch', 'roll', 'du', 'dv', 'scale'];
+    const limits = { yaw: 25, pitch: 15, roll: 10, du: longSide * 0.15, dv: longSide * 0.15, scale: 0.35 };
+    // [level, step multiplier]. Thickened silhouettes look bigger than the object, so the distance
+    // scale is only tuned on the sharp ones (level 2); coarse levels fix direction and framing.
+    // Coarse levels are only needed when the sharp silhouettes did not already agree (thin or off-centre
+    // objects); for compact, well-framed objects they cost a little accuracy.
+    const SCHEDULE = start.level === 2 && start.score >= 0.6
+      ? [[2, 1], [2, 0.5], [2, 0.25]]
+      : [[0, 2], [0, 1], [1, 1], [2, 1], [2, 0.5], [2, 0.25]];
+    const baseSteps = { yaw: 3, pitch: 2, roll: 1.5, du: longSide * 0.012, dv: longSide * 0.012, scale: 0.03 };
+    SCHEDULE.forEach(([lv, mult], round) => {
+      if (lv !== level) { level = lv; rebuild(); }
+      const t = tolAt[level];
       for (let i = 0; i < N; i++) {
-        for (let v = 0; v < grid.n; v++) occWO[v] = counts[v] - bits[i][v] >= N - 1 - tol ? 1 : 0;
-        const surf = surfaceVoxels(occWO, grid);
+        const surf = surfaceVoxels(leaveOut(i, t, occWO), grid);
         if (!surf.length) continue;
         const scratch = new Uint8Array(cams[i].W * cams[i].H);
-        const score = (p) => projectionIoU(makeCamera(p, camBase, lowS), lows[i], surf, grid, scratch, tmpLow);
+        const score = (p) => projectionIoU(makeCamera(p, camBase, lowS), lowsAt[level][i], surf, grid, scratch, tmpLow);
         let cur = poses[i], best = score(cur);
         for (const key of keys) {
+          if (key === 'scale' && level < 2) continue;
+          const step = baseSteps[key] * mult;
           for (const sign of [1, -1]) {
-            for (let rep = 0; rep < 3; rep++) {
-              const cand = { ...cur, [key]: cur[key] + sign * steps[key] };
-              const lim = limits[key];
+            for (let rep = 0; rep < 4; rep++) {
+              const cand = { ...cur, [key]: cur[key] + sign * step };
               const base = key === 'scale' ? 1 : initial[i][key];
-              if (Math.abs(cand[key] - base) > lim) break;
-              const s = score(cand);
-              if (s > best + 1e-4) { best = s; cur = cand; } else break;
+              if (Math.abs(cand[key] - base) > limits[key]) break;
+              const sc = score(cand);
+              if (sc > best + 1e-4) { best = sc; cur = cand; } else break;
             }
           }
         }
         if (cur !== poses[i]) {
           poses[i] = cur;
           cams[i] = makeCamera(cur, camBase, lowS);
-          const nb = insideBits(cams[i], lows[i], grid);
-          for (let v = 0; v < grid.n; v++) counts[v] += nb[v] - bits[i][v];
+          const nb = insideBits(cams[i], lowsAt[level][i], grid), ob = bits[i];
+          for (let v = 0; v < grid.n; v++) {
+            counts[v] += (nb[v] ? 1 : 0) - (ob[v] ? 1 : 0);
+            seen[v] += (nb[v] === 2 ? 0 : 1) - (ob[v] === 2 ? 0 : 1);
+          }
           bits[i] = nb;
         }
-        stage('poses', 0.35 + 0.6 * ((round * N + i + 1) / (ROUNDS * N)), `Refining camera ${i + 1} of ${N}`);
+        stage('poses', 0.2 + 0.75 * ((round * N + i + 1) / (SCHEDULE.length * N)), `Refining camera ${i + 1} of ${N}`);
       }
-      for (const k of keys) steps[k] /= 2;
       // A common distance scale is a gauge freedom (scaling every distance scales the object without
       // changing any projection), so keep the mean at 1: the user's distance sets the size.
       const ms = poses.reduce((a, p) => a + p.scale, 0) / N;
       poses = poses.map((p) => ({ ...p, scale: p.scale / ms }));
       rebuild();
-    }
+    });
     // Views that still disagree strongly with the rest (bad background removal) are left out.
     const perView = cams.map((c, i) => {
-      for (let v = 0; v < grid.n; v++) occWO[v] = counts[v] - bits[i][v] >= N - 1 - tol ? 1 : 0;
-      return projectionIoU(c, lows[i], surfaceVoxels(occWO, grid), grid, new Uint8Array(c.W * c.H), tmpLow);
+      return projectionIoU(c, lowsAt[level][i], surfaceVoxels(leaveOut(i, tolAt[level], occWO), grid), grid, new Uint8Array(c.W * c.H), tmpLow);
     });
     const sorted = [...perView].sort((a, b) => a - b);
     const median = sorted[Math.floor(sorted.length / 2)];
-    perView.forEach((s, i) => { if (s < Math.min(0.55, median - 0.2)) active[i] = 0; });
+    perView.forEach((sc, i) => { if (sc < Math.min(0.55, median - 0.2)) active[i] = 0; });
     if (countOnes(active) < 6) active.fill(1);
-    const after = hullAgreement(cams, lows, grid, counts.map((c) => (c >= N - tol ? 1 : 0)), active).mean;
+    const after = hullAgreement(cams, lows, grid, hullOf(tol), active).mean;
     info.refinement = { before: +before.toFixed(3), after: +after.toFixed(3) };
     info.ignoredViews = [...active].map((a, i) => (a ? -1 : i)).filter((i) => i >= 0);
-    tighten(poses, 48);
+    tighten(poses, 48, null);
   }
   stage('poses', 1, info.refinement ? `Silhouette agreement ${(info.refinement.before * 100).toFixed(0)}% → ${(info.refinement.after * 100).toFixed(0)}%` : 'Poses ready');
 
@@ -601,24 +719,32 @@ export function reconstructObject({ views }, o, stage = () => {}) {
     if (cut.removed) keepLargestComponent(occ, grid);
   }
   const hullVoxels = countOnes(occ);
-  if (hullVoxels < 50) throw new Error('The reconstructed shape is empty. Check that the object stays in the centre of every view.');
+  if (hullVoxels < 50) throw new Error('The photos did not agree on a solid shape. Keep the whole object in every photo at about the same distance, walk all the way around it, and use a plain background.');
   info.grid = [grid.nx, grid.ny, grid.nz];
   info.voxel = +grid.voxel.toFixed(5);
   stage('carve', 1, `${hullVoxels.toLocaleString()} voxels at ${(grid.voxel * 1000).toFixed(1)} mm`);
 
   // ---- Depth carving (concavities)
+  if (o.depthCarve !== false && o.loadDepth) await o.loadDepth(views);
   if (o.depthCarve !== false && views.some((v) => v.depth)) {
     stage('refine', 0.05, 'Aligning depth maps to the hull');
+    const backup = occ.slice();
     const removed = depthCarve(cams, views, masksEro, grid, occ, active, (p) => stage('refine', 0.05 + p * 0.9));
     keepLargestComponent(occ, grid);
     fillCavities(occ, grid);
+    // Depth only refines; if it would remove most of the shape, the depth maps are not trustworthy.
+    if (countOnes(occ) < hullVoxels * 0.5) { occ.set(backup); removed.reverted = true; }
     info.depthCarve = removed;
-    stage('refine', 1, removed.used ? `${removed.voxels.toLocaleString()} voxels carved using ${removed.used} depth maps` : 'Depth maps did not match the hull; skipped');
+    stage('refine', 1, removed.reverted ? 'Depth maps disagreed with the outlines; kept the outline shape'
+      : removed.used ? `${removed.voxels.toLocaleString()} voxels carved using ${removed.used} depth maps` : 'Depth maps did not match the hull; skipped');
   } else stage('refine', 1, 'Off');
 
   // ---- Surface
   stage('surface', 0.1, 'Extracting the surface');
   const mesh = occupancyToMesh(occ, grid, o.smoothIterations ?? 8);
+  if (mesh.positions.length / 3 < 100) {
+    throw new Error('The photos did not agree on a solid shape, so no model could be built. Keep the whole object in every photo at about the same distance, walk all the way around it, and use a plain background.');
+  }
   stage('surface', 1, `${(mesh.positions.length / 3).toLocaleString()} vertices, ${(mesh.indices.length / 3).toLocaleString()} triangles`);
 
   // ---- Colour
@@ -826,7 +952,12 @@ export function occupancyToMesh(occ, grid, smoothIterations = 8) {
   for (let k = 0; k < grid.nz; k++) for (let j = 0; j < grid.ny; j++) for (let i = 0; i < grid.nx; i++) {
     field[(i + P) + nx * ((j + P) + ny * (k + P))] = occ[i + grid.nx * (j + grid.ny * k)];
   }
-  field = blur3(field, nx, ny, nz);
+  const blurred = blur3(field, nx, ny, nz);
+  // The blur only smooths where the surface sits; it must not change what is inside. Clamping keeps
+  // every occupied voxel above the iso level and every empty one below, so thin parts (a chair leg,
+  // a bicycle tube one voxel wide) are not blurred away.
+  for (let i = 0; i < field.length; i++) blurred[i] = field[i] ? Math.max(blurred[i], 0.55) : Math.min(blurred[i], 0.45);
+  field = blurred;
   // grid point (i, j, k) of the padded field sits at the centre of voxel (i − P, j − P, k − P)
   const origin = grid.min.map((m) => m + (0.5 - P) * grid.voxel);
   const mesh = surfaceNets(field, nx, ny, nz, 0.5, origin, grid.voxel);

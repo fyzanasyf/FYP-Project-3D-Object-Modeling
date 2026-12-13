@@ -54,5 +54,14 @@ for (let i = 0; i < cmZ.length; i += 3) { cmZ[i] = room.positions[i] * 100; cmZ[
 const res2 = runPipeline(writePLY({ positions: cmZ, colors: room.colors }), { units: 'cm', upAxis: 'z' }, { maxPoints: 60000 });
 assert(Math.abs(res2.stats.dimensions.y - 2.6) < 0.12, `cm + Z-up converts to metres Y-up (height ${res2.stats.dimensions.y})`);
 
+// Camera-sized clouds are under the point budget; they must not be wiped out by the outlier filter
+// (regression: the voxel search used to collapse to its lower bound and remove every point).
+{
+  const small = generateDemoRoom({ points: 40000 });
+  const r = runPipeline(writePLY(small), { units: 'm', upAxis: 'y' }, {});
+  assert(r.positions.length / 3 > 38000, `a 40k-point cloud keeps its points (${r.positions.length / 3} after processing)`);
+  assert(r.stats.voxelSize > 0.005, `point-spacing voxel is sensible (${(r.stats.voxelSize * 100).toFixed(2)} cm)`);
+}
+
 console.log(failed ? `\n${failed} check(s) failed` : '\nAll processing checks passed');
 process.exit(failed ? 1 : 0);

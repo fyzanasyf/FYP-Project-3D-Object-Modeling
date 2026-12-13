@@ -38,8 +38,15 @@ const t0 = performance.now();
   stage('downsample', 0, 'Choosing voxel size');
   const maxPoints = options.maxPoints || 120000;
   const before = countOf(cloud);
-  const voxel = autoVoxelSize(cloud.positions, Math.min(maxPoints, before));
-  if (before > maxPoints * 0.98 || options.forceDownsample) cloud = voxelDownsample(cloud, voxel);
+  // Two different sizes: the voxel that brings a big cloud down to the point budget, and, for clouds
+  // already under the budget (camera captures), the typical point spacing (about two points per voxel).
+  // Searching for "≤ before" cells on a small cloud would shrink the voxel to its lower bound and make
+  // every point look isolated to the outlier filter.
+  const needsDownsample = before > maxPoints * 0.98 || options.forceDownsample;
+  const voxel = needsDownsample
+    ? autoVoxelSize(cloud.positions, Math.min(maxPoints, before))
+    : autoVoxelSize(cloud.positions, Math.max(50, Math.floor(before / 2)));
+  if (needsDownsample) cloud = voxelDownsample(cloud, voxel);
   stage('downsample', 1, `${countOf(cloud).toLocaleString()} points, voxel ${(voxel * 100).toFixed(2)} cm`);
 
   // 4. Outlier removal (voxel neighbourhood)

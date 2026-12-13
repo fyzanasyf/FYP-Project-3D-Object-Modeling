@@ -19,15 +19,15 @@ import {
 } from '../../lib/orbit/capture.js';
 
 const DETAIL = {
-  fast: { resolution: 96, depthCarve: false, depthSize: 252, matte: 'fast', label: 'Fast' },
-  balanced: { resolution: 128, depthCarve: true, depthSize: 308, matte: 'auto', label: 'Balanced' },
-  high: { resolution: 160, depthCarve: true, depthSize: 434, matte: 'isnet', label: 'High' },
+  fast: { resolution: 96, depthSize: 252, matte: 'fast', label: 'Fast' },
+  balanced: { resolution: 128, depthSize: 308, matte: 'auto', label: 'Balanced' },
+  high: { resolution: 160, depthSize: 434, matte: 'isnet', label: 'High' },
 };
 const STAGES = [
   { key: 'matte', label: 'Background removal (AI)', weight: 26 },
-  { key: 'depth', label: 'Depth estimation (AI)', weight: 26 },
   { key: 'poses', label: 'Camera positions', weight: 14 },
   { key: 'carve', label: 'Visual hull carving', weight: 8 },
+  { key: 'depth', label: 'Depth estimation (AI)', weight: 26 },
   { key: 'refine', label: 'Depth carving', weight: 8 },
   { key: 'surface', label: 'Surface mesh', weight: 5 },
   { key: 'color', label: 'Colour from photos', weight: 5 },
@@ -111,7 +111,10 @@ export default function OrbitCapture() {
   const [live, setLive] = useState(null); // { segment, speed, pitch }
   const [flash, setFlash] = useState(0);
   const [importPct, setImportPct] = useState(0);
-  const [opts, setOpts] = useState({ distance: 0.5, fovDeg: 69, detail: 'balanced', depthCarve: true, recognise: true, flatBase: true });
+  // Depth carving runs Depth Anything on every view: quick with WebGPU, about a minute more without it.
+  const gpu = user?.preferences?.aiDevice === 'webgpu';
+  const depthDefault = (detail) => detail === 'high' || (detail === 'balanced' && gpu);
+  const [opts, setOpts] = useState({ distance: 0.5, fovDeg: 69, detail: 'balanced', depthCarve: depthDefault('balanced'), recognise: true, flatBase: true });
   const [stages, setStages] = useState({});
   const [download, setDownload] = useState(null);
   const [result, setResult] = useState(null);
@@ -491,12 +494,12 @@ export default function OrbitCapture() {
                     options={[{ value: 69, label: 'Main 1×' }, { value: 106, label: 'Ultra wide 0.5×' }, { value: 40, label: 'Tele' }]} />
                 </div>
                 <div className="field"><span>Detail</span>
-                  <Segmented label="Detail" value={opts.detail} onChange={(v) => setOpts({ ...opts, detail: v, depthCarve: DETAIL[v].depthCarve })}
+                  <Segmented label="Detail" value={opts.detail} onChange={(v) => setOpts({ ...opts, detail: v, depthCarve: depthDefault(v) })}
                     options={Object.entries(DETAIL).map(([value, d]) => ({ value, label: d.label }))} />
                 </div>
                 <hr className="divider" style={{ margin: '4px 0' }} />
                 <label className="check"><input type="checkbox" checked={opts.depthCarve} onChange={(e) => setOpts({ ...opts, depthCarve: e.target.checked })} />
-                  <span><b>Depth carving</b><br /><span className="small muted">Depth Anything V2 on every view recovers hollow and concave parts (cups, bowls, gaps) that outlines alone cannot see.</span></span></label>
+                  <span><b>Depth carving</b><br /><span className="small muted">Depth Anything V2 on every view recovers hollow and concave parts (cups, bowls, gaps) that outlines alone cannot see.{gpu ? '' : ' Adds about a minute on this device; turn on WebGPU in Profile to speed it up.'}</span></span></label>
                 <label className="check"><input type="checkbox" checked={opts.recognise} onChange={(e) => setOpts({ ...opts, recognise: e.target.checked })} />
                   <span><b>Recognise the object</b><br /><span className="small muted">DETR (COCO) names the object and adds a 3D box.</span></span></label>
                 <label className="check"><input type="checkbox" checked={opts.flatBase} onChange={(e) => setOpts({ ...opts, flatBase: e.target.checked })} />
@@ -579,7 +582,7 @@ export default function OrbitCapture() {
             ) : (
               <div className="row">
                 <button className="btn secondary" onClick={() => setPhase('review')}>Adjust</button>
-                <button className="btn" style={{ flex: 1 }} onClick={save} disabled={!title.trim()}><Icon name="check" /> Save and process</button>
+                <button className="btn" style={{ flex: 1 }} onClick={save} disabled={!title.trim() || result.positions.length < 300}><Icon name="check" /> Save and process</button>
               </div>
             )}
             <p className="tiny muted" style={{ margin: 0 }}>The size comes from the distance you set. Use “Calibrate scale” in the measure tab with something of known length for exact numbers.</p>
