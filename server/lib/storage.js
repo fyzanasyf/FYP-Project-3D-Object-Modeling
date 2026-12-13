@@ -10,8 +10,28 @@ import { del } from '@vercel/blob';
 
 export const LOCAL_DIR = path.resolve(process.cwd(), '.data', 'uploads');
 
+/**
+ * Finds the Vercel Blob token. Vercel names it BLOB_READ_WRITE_TOKEN by default, but if a custom
+ * prefix was chosen when connecting the store it becomes e.g. VOXA_FILES_READ_WRITE_TOKEN.
+ */
+export function blobToken() {
+  if (process.env.BLOB_READ_WRITE_TOKEN) return process.env.BLOB_READ_WRITE_TOKEN.trim();
+  const found = Object.entries(process.env).find(
+    ([k, v]) => k.endsWith('READ_WRITE_TOKEN') && String(v || '').trim().startsWith('vercel_blob_rw_')
+  );
+  return found ? String(found[1]).trim() : null;
+}
+
+export function blobTokenName() {
+  if (process.env.BLOB_READ_WRITE_TOKEN) return 'BLOB_READ_WRITE_TOKEN';
+  const found = Object.entries(process.env).find(
+    ([k, v]) => k.endsWith('READ_WRITE_TOKEN') && String(v || '').trim().startsWith('vercel_blob_rw_')
+  );
+  return found ? found[0] : null;
+}
+
 export function storageMode() {
-  if (process.env.BLOB_READ_WRITE_TOKEN) return 'blob';
+  if (blobToken()) return 'blob';
   if (!process.env.VERCEL) return 'local';
   return 'none';
 }
@@ -51,8 +71,8 @@ export async function readStoredFile(file) {
 
 export async function deleteStoredFiles(files) {
   const blobUrls = files.filter((f) => f.storage === 'blob').map((f) => f.url);
-  if (blobUrls.length && process.env.BLOB_READ_WRITE_TOKEN) {
-    try { await del(blobUrls); } catch (e) { console.warn('Blob delete failed:', e.message); }
+  if (blobUrls.length && blobToken()) {
+    try { await del(blobUrls, { token: blobToken() }); } catch (e) { console.warn('Blob delete failed:', e.message); }
   }
   for (const f of files.filter((x) => x.storage === 'local')) {
     try { await fs.unlink(localPathFromUrl(f.url)); } catch { /* already gone */ }

@@ -43,7 +43,7 @@ export async function uploadFile(data, { name, userId, contentType = 'applicatio
       xhr.send(blob);
     });
   }
-  throw new Error('File storage is not configured. Connect a Vercel Blob store to this project (see README).');
+  throw new Error('File storage is not connected on the server. In Vercel open Storage → Blob, connect the store to this project for all environments, then redeploy. Open /api/health to check: "storage" should say "blob".');
 }
 
 /** Downloads a stored file as an ArrayBuffer with progress. */

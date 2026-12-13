@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { handleUpload } from '@vercel/blob/client';
 import { ah, httpError } from '../lib/http.js';
 import { requireAuth } from '../lib/auth.js';
-import { storageMode, saveLocal, localPathFromUrl } from '../lib/storage.js';
+import { storageMode, saveLocal, localPathFromUrl, blobToken } from '../lib/storage.js';
 import { MAX_UPLOAD_MB } from '../../shared/validation.js';
 
 const r = Router();
@@ -17,9 +17,10 @@ export const ALLOWED_CONTENT_TYPES = [
 // M2 – Vercel Blob client-upload token endpoint. The browser (or the iOS app) calls this first,
 // then uploads the file directly to Blob storage.
 r.post('/token', requireAuth, ah(async (req, res) => {
-  if (storageMode() !== 'blob') throw httpError(400, 'Blob storage is not configured on this deployment.');
+  if (storageMode() !== 'blob') throw httpError(400, 'Vercel Blob is not connected to this deployment. Connect a Blob store in Vercel → Storage, then redeploy.');
   const userId = req.userId;
   const result = await handleUpload({
+    token: blobToken(),
     body: req.body,
     request: req,
     onBeforeGenerateToken: async (pathname) => {

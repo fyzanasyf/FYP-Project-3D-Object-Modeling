@@ -2,7 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import { connectDB, dbState } from './db.js';
 import { HttpError } from './lib/http.js';
-import { storageMode } from './lib/storage.js';
+import { storageMode, blobTokenName } from './lib/storage.js';
 import authRoutes from './routes/auth.js';
 import uploadRoutes, { localFiles } from './routes/uploads.js';
 import scanRoutes from './routes/scans.js';
@@ -20,7 +20,19 @@ app.get('/api/health', async (_req, res) => {
   let db = dbState();
   let dbError = null;
   try { await connectDB(); db = dbState(); } catch (e) { dbError = e.message; }
-  res.json({ ok: !dbError, api: 'up', db, dbError, storage: storageMode(), time: new Date().toISOString(), version: '1.0.0' });
+  res.json({
+    ok: !dbError && storageMode() !== 'none',
+    api: 'up', db, dbError, storage: storageMode(),
+    // which settings this deployment can see (names only, never values)
+    env: {
+      MONGODB_URI: !!process.env.MONGODB_URI,
+      JWT_SECRET: !!process.env.JWT_SECRET && process.env.JWT_SECRET.length >= 16,
+      blobToken: blobTokenName() || 'missing',
+      onVercel: !!process.env.VERCEL,
+      deployment: process.env.VERCEL_ENV || 'local',
+    },
+    time: new Date().toISOString(), version: '1.0.1',
+  });
 });
 
 app.get('/api/config', (_req, res) => {
