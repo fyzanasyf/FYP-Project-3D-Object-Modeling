@@ -1,0 +1,36 @@
+{
+  "name": "voxa-3d-scan-studio",
+  "version": "1.0.0",
+  "description": "Final year project: 3D object modelling and AR viewing web app (React, Express, MongoDB, Three.js).",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test:processing": "node scripts/test-processing.mjs",
+    "icons": "python3 scripts/make_icons.py"
+  },
+  "dependencies": {
+    "@fontsource-variable/bricolage-grotesque": "^5.3.2",
+    "@huggingface/transformers": "^3.8.1",
+    "@vercel/blob": "^2.9.0",
+    "bcryptjs": "^3.0.3",
+    "cors": "^2.8.6",
+    "express": "^4.22.3",
+    "jsonwebtoken": "^9.0.3",
+    "mongoose": "^8.24.13",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.30.6",
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.7.0",
+    "vite": "^5.4.21",
+    "vite-plugin-pwa": "^0.21.2"
+  },
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=18.18"
+  }
+}

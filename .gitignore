@@ -1,0 +1,9 @@
+node_modules
+dist
+dev-dist
+.env
+.env.local
+.data
+.vercel
+*.log
+.DS_Store
