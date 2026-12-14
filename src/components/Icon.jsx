@@ -1,4 +1,5 @@
-import { useId } from 'react';
+import { useId, useMemo } from 'react';
+import { markInner } from '../lib/brandMark.js';
 
 const P = {
   home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z',
@@ -38,19 +39,8 @@ export default function Icon({ name, size, stroke = 1.8, ...rest }) {
 }
 
 export function BrandMark({ className = 'brand-mark' }) {
-  // V-shaped depth stroke with a focus point: the Voxa mark
-  const gid = 'vx' + useId().replace(/:/g, '');
-  return (
-    <svg className={className} viewBox="0 0 32 32" aria-hidden="true">
-      <defs>
-        <linearGradient id={gid} x1="0" y1="1" x2="1" y2="0">
-          <stop offset="0" stopColor="#354B60" /><stop offset="0.45" stopColor="#7394AC" />
-          <stop offset="0.8" stopColor="#B8D0DE" /><stop offset="1" stopColor="#F0F5F7" />
-        </linearGradient>
-      </defs>
-      <rect width="32" height="32" rx="9" fill="#101820" />
-      <path d="M7 11 16 25 25 11" fill="none" stroke={`url(#${gid})`} strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="16" cy="8" r="2.2" fill="#F0F5F7" />
-    </svg>
-  );
+  // Glass cube in a 360° orbit ring: the Voxa mark (shared with the favicon and app icons)
+  const id = 'vx' + useId().replace(/:/g, '');
+  const inner = useMemo(() => markInner({ id }), [id]);
+  return <svg className={className} viewBox="0 0 64 64" aria-hidden="true" dangerouslySetInnerHTML={{ __html: inner }} />;
 }
