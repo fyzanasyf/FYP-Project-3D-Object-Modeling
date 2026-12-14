@@ -2,8 +2,12 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import App from './App.jsx';
-import '@fontsource-variable/bricolage-grotesque/opsz.css';
+import '@fontsource-variable/inter/wght.css';
 import './styles/global.css';
+import { applyEffects } from './lib/effects.js';
+
+// Pick the effects level before the first paint (lighter rendering on Android, see effects.js)
+applyEffects();
 
 registerSW({ immediate: true });
 

@@ -159,7 +159,9 @@ If AR Quick Look does not open from the home-screen app, open the same page in S
 { "title": "Bedroom", "units": "m", "upAxis": "y", "device": "iPhone 15 Pro", "capturedAt": "2026-12-10T14:30:00Z", "source": "ios-app" }
 ```
 
-**Look and feel.** The interface uses a "liquid glass" design: frosted glass surfaces over a slowly drifting aurora, glossy gradient buttons, liquid icon tiles, a floating tab bar and spring animations. Animations switch off when the phone's *Reduce Motion* setting is on.
+**Look and feel.** The interface uses a "slate glass" design built on a five-colour palette (ink `#101820`, slate `#354B60`, steel `#7394AC`, mist `#B8D0DE`, frost `#F0F5F7`) with Helvetica Neue type (Inter on devices without it). Frosted glass cards sit on a still silver glow, with luminous silver-to-steel buttons, liquid icon tiles, a floating tab bar and spring animations. Animations switch off when the phone's *Reduce Motion* setting is on.
+
+**Smooth mode (Android).** Live glass blur (`backdrop-filter`) and always-running animations are cheap on iPhones but make Chrome on most Android phones re-blur every glass surface on every frame, which delays taps. `src/lib/effects.js` therefore puts the app in *Smooth* mode on Android and low-memory devices: no live blur, no decorative loops, and a lighter 3D hero (fewer points, lower resolution, 30 fps, paused when off screen). The look stays the same apart from the blur. Profile › Display lets anyone switch between Automatic, Full glass and Smooth. In a simulated mid-range Android phone (4× slower CPU, software GPU) this took the home screen from 2 fps to 58 fps and the median tap-to-response time from 6.7 s to about 0.5 s.
 
 **Viewer.** Drag to orbit, pinch to zoom, two fingers to pan. Modes: Colour, Height, Labels, Surface. The **AI** tab shows the class legend (tap a class to hide it), detected objects and suggested dimensions. The **Measure** tab measures two-point distances. **Calibrate scale** fixes the size of camera scans: tap both ends of something you know (an A4 sheet is 29.7 cm), enter the real length, and every measurement updates.
 

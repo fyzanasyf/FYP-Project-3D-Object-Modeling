@@ -7,6 +7,7 @@ import { useAuth } from '../lib/auth.jsx';
 import { capabilityReport } from '../lib/capabilities.js';
 import { num } from '../lib/format.js';
 import { getHfToken, setHfToken, cloudEnabled, setCloudEnabled } from '../lib/ai/cloud3d.js';
+import { autoSmooth, effectsSetting, setEffectsSetting } from '../lib/effects.js';
 
 const MODULES = [
   ['M1', 'LiDAR data acquisition', 'Camera capture now (AI image-to-3D, 360° multi-view reconstruction, single-photo depth); LiDAR through the companion iOS app later', 'partial'],
@@ -33,6 +34,7 @@ export default function Profile() {
   const [saving, setSaving] = useState(false);
   const [cloud, setCloud] = useState(cloudEnabled());
   const [token, setToken] = useState(getHfToken());
+  const [effects, setEffects] = useState(effectsSetting());
   useEffect(() => { capabilityReport().then(setCaps); }, []);
 
   const save = async () => {
@@ -79,6 +81,13 @@ export default function Profile() {
               }}>Save token</button>
               {token && <button className="btn ghost small" onClick={() => { setToken(''); setHfToken(''); toast('Token removed'); }}>Remove</button>}
             </div>
+          </div>
+          <div className="panel stack">
+            <h3 style={{ margin: 0 }}>Display</h3>
+            <div className="field"><span>Visual effects</span>
+              <Segmented label="Visual effects" value={effects} onChange={(v) => { setEffects(v); setEffectsSetting(v); }}
+                options={[{ value: 'auto', label: 'Automatic' }, { value: 'full', label: 'Full glass' }, { value: 'smooth', label: 'Smooth' }]} />
+              <small>Smooth turns off live glass blur and looping animations so taps respond instantly. Automatic uses Smooth on Android phones{autoSmooth() ? ' (on now for this device)' : ''}. The 3D views pick up a change the next time they open.</small></div>
           </div>
           <div className="panel">
             <h3>This device</h3>

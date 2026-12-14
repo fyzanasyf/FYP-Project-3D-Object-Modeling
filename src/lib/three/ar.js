@@ -79,7 +79,7 @@ export async function startWebXR(model, overlayRoot, { onPlaced = () => {}, onEn
 
   const reticle = new THREE.Mesh(
     new THREE.RingGeometry(0.06, 0.08, 40).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: 0xf9d65c })
+    new THREE.MeshBasicMaterial({ color: 0xf0f5f7 })
   );
   reticle.matrixAutoUpdate = false;
   reticle.visible = false;

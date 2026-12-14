@@ -44,13 +44,13 @@ export function BrandMark({ className = 'brand-mark' }) {
     <svg className={className} viewBox="0 0 32 32" aria-hidden="true">
       <defs>
         <linearGradient id={gid} x1="0" y1="1" x2="1" y2="0">
-          <stop offset="0" stopColor="#2B1B5A" /><stop offset="0.45" stopColor="#B4237A" />
-          <stop offset="0.8" stopColor="#F07A2B" /><stop offset="1" stopColor="#F9D65C" />
+          <stop offset="0" stopColor="#354B60" /><stop offset="0.45" stopColor="#7394AC" />
+          <stop offset="0.8" stopColor="#B8D0DE" /><stop offset="1" stopColor="#F0F5F7" />
         </linearGradient>
       </defs>
-      <rect width="32" height="32" rx="9" fill="#1D2128" />
+      <rect width="32" height="32" rx="9" fill="#101820" />
       <path d="M7 11 16 25 25 11" fill="none" stroke={`url(#${gid})`} strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="16" cy="8" r="2.2" fill="#F9D65C" />
+      <circle cx="16" cy="8" r="2.2" fill="#F0F5F7" />
     </svg>
   );
 }

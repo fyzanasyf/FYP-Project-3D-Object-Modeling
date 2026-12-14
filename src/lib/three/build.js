@@ -31,7 +31,7 @@ export function pointsGeometry(positions, colors) {
 
 export function pointsObject(positions, colors) {
   const g = pointsGeometry(positions, colors);
-  const m = new THREE.PointsMaterial({ size: 0.012, vertexColors: !!colors, color: colors ? 0xffffff : 0xb4237a, sizeAttenuation: true });
+  const m = new THREE.PointsMaterial({ size: 0.012, vertexColors: !!colors, color: colors ? 0xffffff : 0x7394ac, sizeAttenuation: true });
   const p = new THREE.Points(g, m);
   p.name = 'voxa-points';
   return p;
@@ -174,7 +174,7 @@ export async function exportUSDZ(object) {
 }
 
 /** Renders a square JPEG thumbnail of an object. */
-export async function renderThumbnail(object, { size = 480, background = '#1D2128' } = {}) {
+export async function renderThumbnail(object, { size = 480, background = '#16212c' } = {}) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: false });
   renderer.setSize(size, size, false);
   renderer.setPixelRatio(1);

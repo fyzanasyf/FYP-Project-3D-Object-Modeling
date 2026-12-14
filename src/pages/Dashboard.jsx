@@ -44,7 +44,7 @@ export default function Dashboard() {
       <section className="hero">
         <DepthHero />
         <div className="hero-top">
-          <Link to="/" className="brand" style={{ color: '#f5f6f8' }}><BrandMark /> Voxa</Link>
+          <Link to="/" className="brand" style={{ color: '#f0f5f7' }}><BrandMark /> Voxa</Link>
           <Link to="/profile" className="icon-btn dark" aria-label="Profile"><Icon name="user" /></Link>
         </div>
         <div className="hero-copy">

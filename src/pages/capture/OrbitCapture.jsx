@@ -326,10 +326,10 @@ export default function OrbitCapture() {
     const cams = new THREE.Group();
     cams.name = 'voxa-cameras';
     const pts = result.cameras.map((c) => new THREE.Vector3(...c.position));
-    if (pts.length > 2) cams.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xf9d65c, transparent: true, opacity: 0.6 })));
+    if (pts.length > 2) cams.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xb8d0de, transparent: true, opacity: 0.6 })));
     const s = Math.max(result.info.size.x, result.info.size.y, result.info.size.z) * 0.05;
     result.cameras.forEach((c) => {
-      const cone = new THREE.Mesh(new THREE.ConeGeometry(s * 0.6, s * 1.4, 4), new THREE.MeshBasicMaterial({ color: c.used ? 0xf9d65c : 0xc2362f, wireframe: true }));
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(s * 0.6, s * 1.4, 4), new THREE.MeshBasicMaterial({ color: c.used ? 0xb8d0de : 0xff8c8c, wireframe: true }));
       cone.position.set(...c.position);
       cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), new THREE.Vector3(...c.forward)); // apex at the camera, opening towards the object
       cams.add(cone);

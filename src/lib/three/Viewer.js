@@ -5,12 +5,13 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { rampColor, classColor, hexToRgb } from '../processing/labels.js';
 import { SRGB_TO_LINEAR, linearizeColors } from './build.js';
+import { renderPixelRatio } from '../effects.js';
 
 export class Viewer {
-  constructor(container, { background = '#090b14' } = {}) {
+  constructor(container, { background = '#0d151c' } = {}) {
     this.container = container;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(renderPixelRatio());
     this.renderer.setClearColor(background);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     container.appendChild(this.renderer.domElement);
@@ -187,7 +188,7 @@ export class Viewer {
     grid.material.opacity = 0.55;
     this.grid = grid;
     this.helpers.add(grid);
-    const bb = new THREE.Box3Helper(this.bbox, 0xb4237a);
+    const bb = new THREE.Box3Helper(this.bbox, 0x7394ac);
     bb.visible = false;
     this.bboxHelper = bb;
     this.helpers.add(bb);
@@ -253,7 +254,7 @@ export class Viewer {
     for (const [id] of this.labelEls) if (id.startsWith('m-')) this.removeLabel(id);
     const r = (this.pointSize || 0.01) * 1.6;
     for (const m of list) {
-      const color = m.accent ? 0xf9d65c : 0xffffff;
+      const color = m.accent ? 0xb8d0de : 0xffffff;
       const a = new THREE.Vector3(m.a.x, m.a.y, m.a.z);
       const mat = new THREE.MeshBasicMaterial({ color, depthTest: false });
       const s1 = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), mat);
